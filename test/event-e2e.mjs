@@ -29,7 +29,8 @@ const mock = http.createServer((q, res) => { let b = ""; q.on("data", c => b += 
   if (p === "/user/inventory/item/consume") { if (!(xs.inv[sub] > 0)) return send(422, { errorCode: 4001 }); xs.inv[sub]--; return send(204, null); }
   send(404, { errorCode: 9 }); }); });
 await new Promise(r => mock.listen(8133, "127.0.0.1", r));
-const php = spawn("php", ["-S", "127.0.0.1:8132", "-t", path.join(REPO, "ranking-php")], { env: { ...process.env, RANKING_CONFIG: CFG, TEST_JWT_SECRET: SECRET }, stdio: "ignore" });
+// 날짜를 바꾸면 설정 파일을 다시 읽어야 함: opcache는 바뀐 지 오래된 파일을 2초씩 붙잡아서 옛 날짜로 답할 수 있음 → 테스트 서버는 opcache 끔
+const php = spawn("php", ["-d", "opcache.enable=0", "-S", "127.0.0.1:8132", "-t", path.join(REPO, "ranking-php")], { env: { ...process.env, RANKING_CONFIG: CFG, TEST_JWT_SECRET: SECRET }, stdio: "ignore" });
 await sleep(700);
 const b64u = (s) => Buffer.from(s).toString("base64url");
 const jwt = (sub, email) => { const h = b64u(JSON.stringify({ alg: "HS256", typ: "JWT" })), p = b64u(JSON.stringify({ sub, email, exp: Math.floor(Date.now() / 1000) + 7200, xsolla_login_project_id: "30375188-893b-4b1a-ba1b-c8ba692fa5e3" })); return `${h}.${p}.${crypto.createHmac("sha256", SECRET).update(`${h}.${p}`).digest("base64url")}`; };
@@ -104,7 +105,7 @@ try {
   check("Oct 30: no theme, no banner, original logo", await o.page.evaluate(() => window.RLEventsGame.theme()) === null && await o.page.locator("#event-banner").isHidden() && await logoOf(o.page) === "/img/logo.webp");
   await o.ctx.close();
   o = await open("shop.html", user(OCT30), { now: OCT30 });
-  check("Oct 30: no event section in the shop", await o.page.locator("#event-sec").isHidden());
+  check("Oct 30: no event section in the shop", await o.page.locator("#event-sec").isHidden(), await o.page.locator("#event-sec").innerText().catch(() => "") + " | " + o.errors.join(" | "));
   await o.ctx.close();
   setDay("2026-11-02");
 
@@ -196,6 +197,35 @@ try {
   o = await open("", user(), { setup: morning });
   await o.page.waitForFunction(() => /오전 10시부터/.test(document.getElementById("event-banner").textContent), null, { timeout: 5000 }).catch(() => {});
   check("first morning: lobby banner says 'from 10:00', nothing received", (await o.page.locator("#event-banner").innerText()) === "🎃 할로윈 이벤트 · 오전 10시부터 호박 사탕 받기" && db().prepare("SELECT COUNT(*) n FROM event_claims WHERE pkey = ?").get(KEY).n === claimsBefore, await o.page.locator("#event-banner").innerText());
+  await o.ctx.close();
+
+  // ---- 겨울 이벤트 (dc#182): 12/24, 산타 모자·지팡이 사탕을 가진 사용자 ----
+  const DEC24 = Date.parse("2026-12-24T03:00:00Z");
+  setDay("2026-12-24");
+  db().prepare("INSERT INTO event_skins (pkey, skin, event_id, created_at) VALUES (?, 'santa_hat', 'winter-2026', ?), (?, 'candy_cane', 'winter-2026', ?)").run(KEY, Date.now(), KEY, Date.now());
+  o = await open("", { ...user(DEC24, { weapon: sword }), rl_skin_wear: JSON.stringify({ head: "santa_hat", weapon: "candy_cane" }) }, { now: DEC24 });
+  check("Dec 24: winter theme and logo (img/logo-winter.webp)", await o.page.evaluate(() => window.RLEventsGame.theme()) === "winter" && await logoOf(o.page) === "/img/logo-winter.webp", await logoOf(o.page));
+  check("monsters keep their look in winter (no reskin)", await o.page.evaluate(() => window.__t.name("mon_rat")) === "mon_rat");
+  check("snow falls over the town", await o.page.locator("#snow").isVisible());
+  await o.page.waitForFunction(() => !document.getElementById("event-banner").hidden, null, { timeout: 5000 }).catch(() => {});
+  const wb = await o.page.locator("#event-banner").innerText().catch(() => "");
+  check("lobby banner: 🎄 겨울 이벤트 with snowflakes, winter colors", /^🎄 겨울 \(크리스마스·새해\) 이벤트 · .*눈꽃 결정/.test(wb) && await o.page.locator("#event-banner").getAttribute("data-theme") === "winter", wb);
+  await o.page.waitForFunction(() => window.RLEventsGame.status()?.skins?.includes("santa_hat"), null, { timeout: 8000 }).catch(() => {});
+  const wdoll = await o.page.evaluate(() => window.__t.doll());
+  check("doll: Santa Hat on the head, Candy Cane instead of the sword", /skin_santa_hat/.test(wdoll) && /skin_candy_cane/.test(wdoll) && !/doll_w_longsword/.test(wdoll), wdoll);
+  await o.page.locator("#stage").screenshot({ path: path.join(SHOTS, "event-winter-lobby.png") });
+  await o.page.evaluate(() => window.__t.enter()); await sleep(600);
+  check("snow in the dungeon too, banner hidden", await o.page.locator("#snow").isVisible() && await o.page.locator("#event-banner").isHidden());
+  check("no page errors (winter)", !o.errors.length, o.errors.join(" | "));
+  await o.ctx.close();
+  o = await open("shop.html", user(DEC24), { now: DEC24 });
+  const wsec = await o.page.locator("#event-sec").innerText().catch(() => "");
+  check("shop: 🎄 winter section, snowflake card, both skins owned", /🎄 겨울 \(크리스마스·새해\) 이벤트/.test(wsec) && /오늘의 무료 눈꽃 결정/.test(wsec) && await o.page.locator("#event-sec").getAttribute("data-theme") === "winter"
+    && (await o.page.locator('#event-cards button[data-skin="santa_hat"]').innerText()) === "가지고 있어요" && (await o.page.locator('#event-cards button[data-skin="candy_cane"]').innerText()) === "가지고 있어요", wsec);
+  await o.page.locator("#event-sec").screenshot({ path: path.join(SHOTS, "event-winter-shop.png") });
+  await o.ctx.close();
+  o = await open("", { rl_save: save }, { now: DEC24, q: "?event=off" });
+  check("?event=off in winter: no snow, original logo", !(await o.page.locator("#snow").count()) && await logoOf(o.page) === "/img/logo.webp");
   await o.ctx.close();
 
   // ---- 포털 빌드: 서버·상점이 없어서 배너 없음 (모습은 바뀜) ----

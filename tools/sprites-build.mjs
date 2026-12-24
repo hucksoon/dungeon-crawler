@@ -4,7 +4,7 @@
 //   1) Dungeon Crawl Stone Soup 그림 모음 (CC0, https://github.com/crawl/tiles 의 releases/Nov-2015)
 //      받기: git clone --depth 1 --filter=blob:none --sparse https://github.com/crawl/tiles && cd tiles && git sparse-checkout set releases/Nov-2015
 //      TILES 환경 변수로 위치를 바꿀 수 있음 (기본 /home/user/crawl/tiles/releases/Nov-2015)
-//   2) 이 파일에서 직접 그린 그림: 계단·보물상자·보석·바지, 네임드 보스 장식(구미호 꼬리·저승사자 갓·염라대왕 면류관·고블린 왕관), 할로윈(호박 머리·잭오랜턴·마녀 모자, dc#130)
+//   2) 이 파일에서 직접 그린 그림: 계단·보물상자·보석·바지, 네임드 보스 장식(구미호 꼬리·저승사자 갓·염라대왕 면류관·고블린 왕관), 할로윈(호박 머리·잭오랜턴·마녀 모자, dc#130), 겨울(산타 모자·지팡이 사탕, dc#182)
 // 필요: ImageMagick(convert, montage). 만든 결과(img/sprites.png, sprites.js)는 저장소에 올리므로 게임에는 필요 없음
 import fs from "node:fs";
 import os from "node:os";
@@ -172,6 +172,33 @@ function drawPumpkinHead() {
   g.outline("#2a1204");
   return g;
 }
+// 겨울 이벤트 (dc#182) 산타 모자 스킨: 인형의 작은 머리(가로 13~18, 세로 2~8) 위쪽만 덮어 얼굴은 보임
+//   빨간 고깔이 오른쪽으로 늘어지고 끝에 하얀 방울, 이마에 하얀 털 띠
+function drawSantaHat() {
+  const g = canvas();
+  g.poly([[12.5, 4.5], [19.5, 4.5], [18.5, 1.5], [16, -0.2], [13.5, 1.5]], "#d8262e");        // 머리를 덮는 부분
+  g.poly([[15.5, -0.2], [19, 0.2], [21.6, 2.4], [22.4, 4.6], [21, 4.6], [19.6, 2.2]], "#b81c24");   // 오른쪽으로 늘어진 끝
+  g.set(14, 2, "#ff6a6a"); g.set(15, 1, "#ff6a6a");                                           // 빛
+  g.ellipse(22, 5.2, 1.5, 1.5, "#f4f6fb");                                                    // 방울
+  g.rect(12, 4, 8, 2, "#f4f6fb"); g.rect(12, 5, 8, 1, "#d5dae6");                             // 털 띠
+  g.outline("#2a0a0e");
+  return g;
+}
+// 지팡이 사탕 스킨 (무기 자리, 사신의 낫 그림과 같은 자리·기울기): 빨강·하양 줄무늬 자루, 위 끝은 오른쪽으로 둥글게 굽음
+function drawCandyCane() {
+  const g = canvas(), pts = [];
+  for (let y = 31; y >= 6; y--) pts.push([3 + (y - 6) * 5 / 25, y]);                            // 자루: 아래 (8,31) → 위 (3,6)
+  for (let a = Math.PI; a >= -0.05; a -= 0.12) pts.push([6.2 + 3.2 * Math.cos(a), 6 - 3.4 * Math.sin(a)]);   // 굽은 머리
+  let len = 0;
+  pts.forEach(([x, y], i) => {
+    if (i) len += Math.hypot(x - pts[i - 1][0], y - pts[i - 1][1]);
+    const red = Math.floor(len / 2.6) % 2 === 0;
+    g.rect(Math.round(x - 1), Math.round(y - 1), 2, 2, red ? "#e0262f" : "#f7f7fb");
+  });
+  g.set(2, 10, "#ffffff"); g.set(2, 14, "#ffffff");                                              // 빛
+  g.outline("#2a0a0e");
+  return g;
+}
 // 마을 바닥에 놓는 잭오랜턴 (큰 호박, 안에서 촛불이 비침)
 function drawJack() {
   const g = canvas();
@@ -321,6 +348,9 @@ add("skin_pumpkin_head", { draw: drawPumpkinHead });
 add("skin_scythe", { from: "player/hand1/scythe_slant" });
 add("deco_jack", { draw: drawJack });
 SPRITES.filter(sp => sp.name.startsWith("mon_") && !NO_HAT.has(sp.name.slice(4))).forEach((sp, i) => add(`hw_${sp.name.slice(4)}`, { ...sp, hat: drawWitchHat(HAT_BANDS[i % HAT_BANDS.length]) }));
+// 겨울 이벤트 (dc#182): 스킨 두 가지 (몬스터 모습은 그대로, 마을 장식은 index.html에서 직접 그림)
+add("skin_santa_hat", { draw: drawSantaHat });
+add("skin_candy_cane", { draw: drawCandyCane });
 
 // ---- 만들기 ----
 const files = [];

@@ -27,7 +27,7 @@ const mock = http.createServer((q, res) => { let b = ""; q.on("data", c => b += 
   if (p === "/user/inventory/item/consume" && JSON.parse(b).sku === "event_coin") { if (!(inv[sub] > 0)) return send(422, { errorCode: 4001 }); inv[sub]--; return send(204, null); }
   send(404, { errorCode: 9 }); }); });
 await new Promise(r => mock.listen(8121, "127.0.0.1", r));
-const php = spawn("php", ["-S", "127.0.0.1:8120", "-t", path.join(REPO, "ranking-php")], { env: { ...process.env, RANKING_CONFIG: CFG, TEST_JWT_SECRET: SECRET }, stdio: ["ignore", "ignore", "pipe"] });
+const php = spawn("php", ["-d", "opcache.enable=0", "-S", "127.0.0.1:8120", "-t", path.join(REPO, "ranking-php")], { env: { ...process.env, RANKING_CONFIG: CFG, TEST_JWT_SECRET: SECRET }, stdio: ["ignore", "ignore", "pipe"] });
 let phpErr = ""; php.stderr.on("data", d => phpErr += d);
 await sleep(700);
 const b64u = (s) => Buffer.from(s).toString("base64url");
@@ -147,6 +147,31 @@ try {
   check("taking the skins off (sending none) → others see the plain look", !((await call("lobby", U3, { scene: "lobby", x: 8, y: 10 })).body.players.find(p => p.id === idU)?.skins));
   setDay("2026-11-25");
   check("not-ready events (exam-2026) don't open", (await call("event_status", U)).body.event === null);
+
+  // ---- 겨울 이벤트 (dc#182): 12/21~1/3, 크리스마스·새해 첫날 2개, 산타 모자·지팡이 사탕 ----
+  check("JS helpers: winter active 12/21~1/3, exchange until 1/10, 12/25 and 1/1 give 2", E.active("2026-12-20") === null && E.active("2026-12-21")?.id === "winter-2026" && E.active("2027-01-03")?.id === "winter-2026" && E.active("2027-01-04") === null
+    && E.exchange("2027-01-10")?.id === "winter-2026" && E.exchange("2027-01-11") === null && E.dailyAmount(E.active("2026-12-25"), "2026-12-25") === 2 && E.dailyAmount(E.active("2027-01-01"), "2027-01-01") === 2 && E.dailyAmount(E.active("2026-12-24"), "2026-12-24") === 1);
+  setDay("2026-12-20");
+  check("12/20: no event yet", (await call("event_status", U)).body.event === null);
+  let wgot = 0;
+  for (const d of ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"]) {
+    setDay(d); give(U.sub);
+    const r = await call("event_claim", U, {});
+    if (d === "2026-12-21") check("12/21: winter event opens with Santa Hat and Candy Cane", r.body?.event?.id === "winter-2026" && r.body.event.theme === "winter" && r.body.event.skins.join() === "santa_hat,candy_cane", r.text);
+    if (d === "2026-12-25") check("12/25 Christmas: 2 snowflakes for that day's item", r.body?.got === 2 && r.body.event.today === 2, r.text);
+    wgot += r.body?.got || 0;
+  }
+  const w1 = await call("event_status", U);
+  check("winter wallet is separate from Halloween (5 days → 6 snowflakes)", wgot === 6 && w1.body.balance === 6 && w1.body.skins.join() === "pumpkin_head,reaper_scythe", w1.text);
+  check("Halloween skin can't be bought in the winter event → 400", (await call("event_skin", U, { skin: "pumpkin_head" })).body?.error === "bad_skin");
+  const w2 = await call("event_skin", U, { skin: "santa_hat" });
+  check("6 snowflakes → Santa Hat (Halloween skins kept), 0 left", w2.status === 200 && w2.body.skins.join() === "pumpkin_head,reaper_scythe,santa_hat" && w2.body.balance === 0, w2.text);
+  check("Candy Cane with 0 left → 402", (await call("event_skin", U, { skin: "candy_cane" })).body?.error === "not_enough_coins");
+  setDay("2027-01-01"); give(U.sub);
+  check("1/1 New Year's Day: 2 snowflakes", (await call("event_claim", U, {})).body?.got === 2);
+  await call("lobby", U, { scene: "lobby", x: 5, y: 10, skins: ["santa_hat", "candy_cane"] });
+  const seenW = (await call("lobby", U3, { scene: "lobby", x: 8, y: 10 })).body.players || [];
+  check("others see the Santa Hat (candy cane not owned → dropped)", JSON.stringify(seenW.find(p => p.id === idU)?.skins) === '["santa_hat"]', JSON.stringify(seenW));
 
   check("no raw ids stored", !JSON.stringify(db().prepare("SELECT * FROM event_wallet").all()).includes("event-user") && !JSON.stringify(db().prepare("SELECT * FROM event_claims").all()).includes("event-user"));
   check("no PHP errors", !/Fatal|Warning|Parse error|Deprecated/.test(phpErr), phpErr.slice(0, 300));

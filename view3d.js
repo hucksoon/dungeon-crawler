@@ -393,7 +393,7 @@ export function createView(host, { sheet, S, before = null, bloom = true }) {
   vmTorch.position.set(0.5, 0.2, 0.1); vm.add(vmAmb, vmTorch, vmGlow);
   const loader = new GLTFLoader(), models = new Map();
   const loadModel = (name) => {
-    if (!models.has(name)) models.set(name, name === "scythe" ? Promise.resolve(makeScythe()) : new Promise(ok => loader.load(`models/weapons/${name}.gltf`, g => ok(g.scene), undefined, () => ok(null))));
+    if (!models.has(name)) models.set(name, MADE[name] ? Promise.resolve(MADE[name]()) : new Promise(ok => loader.load(`models/weapons/${name}.gltf`, g => ok(g.scene), undefined, () => ok(null))));
     return models.get(name);
   };
   // 사신의 낫 (이벤트 스킨, dc#130): 모델 파일 없이 만듦. 검붉은 긴 자루 + 위에서 앞으로 휘어진 은빛 날
@@ -409,6 +409,24 @@ export function createView(host, { sheet, S, before = null, bloom = true }) {
     b.position.set(0, 1.28, 0.009); b.rotation.y = Math.PI; g.add(b);   // 날은 화면 가운데 쪽(-x)으로 (오른손이라 휜 모양이 잘 보임)
     return g;
   }
+  // 지팡이 사탕 (겨울 이벤트 스킨, dc#182): 모델 파일 없이 만듦. 빨강·하양 줄무늬 자루 + 위 끝이 둥글게 굽은 머리
+  function makeCandyCane() {
+    const g = new THREE.Group(), red = new THREE.MeshLambertMaterial({ color: 0xd8262e }), white = new THREE.MeshLambertMaterial({ color: 0xf4f6fb, emissive: 0x111114 });
+    const N = 12, L = 1.1, r = 0.04;
+    for (let i = 0; i < N; i++) {   // 자루: 줄무늬 마디
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, L / N, 10), i % 2 ? white : red);
+      m.position.y = (i + 0.5) * L / N; g.add(m);
+    }
+    for (let i = 0; i < 8; i++) {   // 머리: 반원으로 굽은 마디 (화면 가운데 쪽 -x로)
+      const a0 = (i / 8) * Math.PI, a1 = ((i + 1) / 8) * Math.PI, R = 0.16;
+      const m = new THREE.Mesh(new THREE.TorusGeometry(R, r, 8, 4, a1 - a0), i % 2 ? red : white);
+      m.rotation.z = a0; m.position.set(-R, L, 0); g.add(m);
+    }
+    return g;
+  }
+  const MADE = { scythe: makeScythe, candycane: makeCandyCane };
+  const SKIN_MODEL = { reaper_scythe: "scythe", candy_cane: "candycane" };   // 무기 스킨 → 모델 (dc#182)
+  const SKIN_SIZE = { scythe: 0.58, candycane: 0.55 };
   // 오른손·왼손: 손 위치(rest)와 지금 든 것 { key, obj, mats }
   const hands = { r: { key: null, obj: null, mats: [], want: null, root: new THREE.Group() }, l: { key: null, obj: null, mats: [], want: null, root: new THREE.Group() } };
   vm.add(hands.r.root, hands.l.root);
@@ -423,7 +441,7 @@ export function createView(host, { sheet, S, before = null, bloom = true }) {
   hands.r.root.add(fistR); hands.l.root.add(fistL);
   // 무기 바꾸기: type(longsword…shield)·rarity → 모델. 불러오는 동안은 예전 것 그대로
   function setHand(side, item) {
-    const h = hands[side], name = item ? (item.skin === "reaper_scythe" ? "scythe" : weaponModel(item.type, item.rarity)) : null, key = name && `${name}|${item.type}`;
+    const h = hands[side], name = item ? (SKIN_MODEL[item.skin] || weaponModel(item.type, item.rarity)) : null, key = name && `${name}|${item.type}`;
     if (key === h.want) return;
     h.want = key;
     if (!key) { if (h.obj) h.root.remove(h.obj); h.obj = null; h.key = null; h.mats = []; return; }
@@ -431,7 +449,7 @@ export function createView(host, { sheet, S, before = null, bloom = true }) {
       if (h.want !== key || !src) return;
       if (h.obj) h.root.remove(h.obj);
       const obj = src.clone(true), box = new THREE.Box3().setFromObject(obj), size = box.getSize(new THREE.Vector3());
-      obj.scale.setScalar((name === "scythe" ? 0.58 : WEAPON_SIZE[item.type] || 0.5) / Math.max(size.y, 0.01));
+      obj.scale.setScalar((SKIN_SIZE[name] || WEAPON_SIZE[item.type] || 0.5) / Math.max(size.y, 0.01));
       h.mats = [];
       obj.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); h.mats.push(o.material); } });   // 속성 빛을 손마다 따로
       h.root.add(obj); h.obj = obj; h.key = key; h.type = item.type;
