@@ -20,6 +20,11 @@ const PET_MONSTERS = ['rat', 'bat', 'kobold', 'goblin', 'skeleton', 'zombie', 'o
     'chimera', 'lich', 'fire_spirit', 'vampire', 'drake', 'hydra', 'ghoul', 'basilisk', 'gargoyle', 'naga', 'wyvern', 'death_knight', 'banshee', 'golem',
     'manticore', 'frost_giant', 'specter', 'demon', 'behemoth', 'kraken', 'phoenix', 'shadow_dragon', 'archdemon', 'titan', 'void_lord', 'ancient_dragon',
     'goblin_king', 'ogre_chief', 'lich_lord', 'bulgasari', 'gumiho', 'imugi', 'jeoseung', 'yeomra'];
+// 보스 · 네임드 몬스터 (그 밖은 정예). monsters.js BOSSES · NAMED.bosses와 같음 (pets-api-test가 비교)
+const PET_BOSS_IDS = ['goblin_king', 'ogre_chief', 'lich_lord'];
+const PET_NAMED_IDS = ['bulgasari', 'gumiho', 'imugi', 'jeoseung', 'yeomra'];
+// 등급 비율 (monsters.js PETS.odds와 같음). 무료 선물 펫(dc#183)의 등급을 뽑을 때 씀
+const PET_ODDS_W = ['elite' => ['common' => 70, 'rare' => 25, 'epic' => 5], 'boss' => ['rare' => 45, 'epic' => 40, 'legend' => 15], 'named' => ['epic' => 40, 'legend' => 60]];
 // 이벤트 모습을 그릴 수 없는 몬스터 (그림 모음에 할로윈 모자 그림이 없음: 이미 관·갓을 씀)
 const PET_NO_SKIN = ['halloween' => ['goblin_king', 'jeoseung', 'yeomra']];
 // 몬스터 모습이 따로 있는 이벤트 테마만 이벤트 펫이 있음 (monsters.js PETS.skins와 같게). 겨울(dc#182)은 몬스터 모습이 그대로라 없음
@@ -78,6 +83,14 @@ function pet_grades_for(string $src, bool $event): array {
     $out = [];
     foreach (PET_ODDS[$src] ?? [] as $g) $out[] = $event ? PET_GRADES[min(count(PET_GRADES) - 1, array_search($g, PET_GRADES, true) + 1)] : $g;
     return $out;
+}
+
+function pet_src_of(string $id): string { return in_array($id, PET_NAMED_IDS, true) ? 'named' : (in_array($id, PET_BOSS_IDS, true) ? 'boss' : 'elite'); }
+function pet_roll_grade(string $src): string {
+    $w = PET_ODDS_W[$src] ?? PET_ODDS_W['elite'];
+    $x = random_int(0, array_sum($w) - 1);
+    foreach ($w as $g => $n) { if (($x -= $n) < 0) return $g; }
+    return array_key_last($w);
 }
 
 function pets_list(): array { return pets_of(require_user()['key']); }

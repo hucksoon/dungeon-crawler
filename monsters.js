@@ -304,6 +304,23 @@
   // 떨어뜨린 종류(src)에서 나올 수 있는 등급 (이벤트 모습이면 한 단계 위). 서버도 같은 규칙으로 확인
   const petGradesFor = (src, event = false) => Object.keys(PETS.odds[src] || {}).map(g => (event ? gradeUp(g) : g));
   const gradeRank = (g) => PET_GRADES.indexOf(g);
+  // 몬스터 id → 그 펫을 떨어뜨리는 종류 (네임드 · 보스 · 그 밖은 정예)
+  const petSrcOf = (id) => (Object.values(NAMED.bosses).some(b => b.id === id) ? "named" : BOSSES.some(b => b.id === id) ? "boss" : "elite");
+  // 무료 선물 펫 (dc#183): 광고를 보면 아직 없는 펫 중 3마리를 보여 주고 1마리를 고름. 한 칸은 보스·네임드, 두 칸은 보통 몬스터
+  //   등급은 그 몬스터를 쓰러뜨렸을 때와 같은 등급표 (rollPetGrade). 한쪽이 다 모이면 다른 쪽으로 채우고, 모두 모으면 빈 목록
+  //   서버 ranking-php/bonus.php bonus_pets와 같은 규칙 (이벤트 모습 펫은 선물로 나오지 않음)
+  const GIFT_PETS = { count: 3, big: 1 };
+  function giftPets(have, rand = Math.random) {
+    const own = new Set(have), ids = petMonsters().filter(id => !own.has(id));
+    const big = ids.filter(id => petSrcOf(id) !== "elite"), small = ids.filter(id => petSrcOf(id) === "elite"), out = [];
+    for (let k = 0; k < GIFT_PETS.count; k++) {
+      const want = k < GIFT_PETS.big ? big : small, pool = want.length ? want : want === big ? small : big;
+      if (!pool.length) break;
+      const id = pool.splice(Math.floor(rand() * pool.length), 1)[0], src = petSrcOf(id);
+      out.push({ key: id, g: rollPetGrade(src, rand), src });
+    }
+    return out;
+  }
   const normalElemShare = (f) => (f < NORMAL_ELEM.from ? 0 : NORMAL_ELEM.lo + (NORMAL_ELEM.hi - NORMAL_ELEM.lo) * Math.min(1, (f - NORMAL_ELEM.from) / (NORMAL_ELEM.to - NORMAL_ELEM.from)));
   const liveHardMul = (n) => { const k = Math.max(0, Math.min(1, (n - 1) / (LIVE_HARD.ease - 1))); return { hp: 1 + (LIVE_HARD.hp - 1) * k, atk: 1 + (LIVE_HARD.atk - 1) * k }; };
   // 실시간 일반 던전 n층의 원거리 몬스터 비율 (2층 10% → 26층 25% → 50층 40%)
@@ -623,7 +640,7 @@
 
   const api = {
     MONSTERS, FLOOR, floorScale, DEFENSE_K, damageToPlayer, ELITE, BOSSES, BOSS_EVERY, MAX_FLOOR, CLEAR_STAGE, EFF_MAX, effLevel, BOSS_SCALE,
-    nameOf, entryMul, NORMAL, V2, SWARM, RANGED, rangedLiveShare, LIVE_HARD, liveHardMul, NORMAL_ELEM, normalElemShare, PETS, PET_GRADES, petSource, petDropChance, petKey, parsePetKey, petSprite, petName, rollPetGrade, petGrade, gradeRank, petMonsters, petGradesFor, SMASH, smashPct, RESCUE, SHOTS, shotDeepMul, normalMul, makeNormal, makeNormalBoss, NIGHTMARE, GOLD_DUNGEON, ELEMENTS, playerRes, pickElement, nmScale, nmAtkScale, CROWD, crowdCut, nmMonsterCount, hellMonsterCount, DEEP_XP, nmXpMul, hellXpMul, nightmarePool, pickNightmareType, makeNightmare, makeNightmareBoss,
+    nameOf, entryMul, NORMAL, V2, SWARM, RANGED, rangedLiveShare, LIVE_HARD, liveHardMul, NORMAL_ELEM, normalElemShare, PETS, PET_GRADES, petSource, petDropChance, petKey, parsePetKey, petSprite, petName, rollPetGrade, petGrade, gradeRank, petMonsters, petGradesFor, petSrcOf, GIFT_PETS, giftPets, SMASH, smashPct, RESCUE, SHOTS, shotDeepMul, normalMul, makeNormal, makeNormalBoss, NIGHTMARE, GOLD_DUNGEON, ELEMENTS, playerRes, pickElement, nmScale, nmAtkScale, CROWD, crowdCut, nmMonsterCount, hellMonsterCount, DEEP_XP, nmXpMul, hellXpMul, nightmarePool, pickNightmareType, makeNightmare, makeNightmareBoss,
     HELL, hellScale, hellAtkScale, hellRes, makeHell, makeHellBoss, NAMED, NAMED_COLOR, namedAt, makeNamedBoss, judgeElement,
     ABYSS, ABYSS_PAIRS, abyssPlan, abyssScale, makeAbyss, makeAbyssNamed, BOSS_COLOR, GOLDEN, GOLD, STAIRS_BLOCK_RADIUS,
     pool, spawnRates, pickType, eliteChance, makeMonster, isBossFloor, makeBoss, makeGolden, goldenRank,

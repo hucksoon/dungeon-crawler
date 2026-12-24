@@ -719,6 +719,7 @@
   #gift-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; max-height: 62vh; overflow-y: auto; }
   .gift-card { display: flex; flex-direction: column; align-items: stretch; gap: 4px; text-align: left; padding: 10px; border-width: 2px; border-radius: 8px; font-size: 12px; line-height: 1.45; white-space: normal; }
   .gift-card b { font-size: 13.5px; }
+  .gift-card .head { display: flex; align-items: center; gap: 6px; }
   .gift-card .meta { opacity: 0.8; }
   .gift-card .lines { opacity: 0.95; }
   .gift-card .pick { margin-top: auto; padding-top: 6px; text-align: center; font-weight: bold; color: var(--accent); }
@@ -10604,6 +10605,8 @@
     bonus_wait: T("아직 무료 선물을 받을 수 없어요. 3시간마다 받을 수 있어요."),
     bad_pick: T("고를 수 없는 선물이에요. 다시 열어 주세요."),
     bonus_failed: T("선물을 만들지 못했어요. 잠시 뒤 다시 시도해 주세요."),
+    have: T("이미 가진 펫이에요. 다른 펫을 골라 주세요."),
+    pets_complete: T("펫을 모두 모아서 더 받을 펫이 없어요."),
   };
   const Market = {
     tab: "buy", list: null, mine: null, cash: null, sel: null, busy: false, mailCount: 0, mailKnown: false,
@@ -11031,7 +11034,8 @@
   // 1층 문으로 새로 시작할 때만 하루 입장 횟수를 셈 (무료 5회, 그 뒤엔 광고를 보고 입장)
   // 부활·거래 수수료도 광고로 대신할 수 있음 (하루 상한: 부활 1회, 수수료 3회). 캐시로 하는 방법은 그대로
   // 횟수와 상한은 서버(ads.php)가 셈. 광고를 시작할 때 서버에서 티켓을 받고, 끝까지 본 뒤 그 티켓으로 보상을 받음
-  // 광고 종류는 ads-config.js: 구글 H5 게임 광고(보상형, dc#118부터). 광고를 못 불러오면(승인 전·광고 없음·차단) 5초 안내 화면으로 대신
+  // 광고 종류는 ads-config.js: 구글 H5 게임 광고(보상형, dc#118부터). 구글이 보여 줄 광고가 없다고 하면 5초 안내 화면으로 대신
+  //   광고 차단으로 보이면(스크립트를 못 불러옴 · 구글이 아무 답도 없음) 안내 화면 없이 보상 없음 (dc#183, H5 게임 광고 승인 뒤)
   const Ads = (() => {
     const cfg = window.ADS || { provider: "test" };
     const modalEl = document.getElementById("ad-modal"), waitEl = document.getElementById("ad-wait");
@@ -11070,6 +11074,7 @@
     //   광고가 떠 있는 동안은 기다림(사용자가 보는 중), 광고가 닫힌 뒤 adBreakDone이 안 오면 2초 뒤 끝냄
     //   dc#127: 늦은 답은 기록 창에 남김. 15초로 늘려 봤지만 진짜 광고는 15초 뒤에도 답이 없어서(계정 쪽 문제) dc#128에서 6초로 되돌림
     const H5_WAIT = 6000;
+    const BLOCKED = ["script", "timeout"];   // 광고 차단으로 보는 이유 (dc#183)
     // 구글 광고가 안 뜬 이유 (dc#122): 안내 화면 아래에 작게 보여 줌 (광고 설정을 확인할 때). breakStatus는 구글 Ad Placement API 값 그대로
     let why = "";
     // 구글 콜백 순서 (dc#126): "끝까지 안 봤다"고 나올 때 무엇이 왔는지 알 수 있게 메시지 끝에 작게 (예: beforeAd>afterAd>done:dismissed)
@@ -11154,6 +11159,9 @@
         if (!cancelled && cfg.provider === "h5") r = await Promise.race([showH5(kind, { shown: hideWait, cancelable: (fn) => { cancelAd = fn; }, cancelled: () => cancelled }), cancelP]);
       } finally { hideWait(); }
       if (cancelled) r = "cancelled";
+      // 광고 차단 (dc#183): 구글 광고 스크립트를 못 불러왔거나(script) 구글이 아무 답도 없으면(timeout) 보상 없음
+      //   구글이 답은 했는데 광고가 없을 때(notReady 등)·보여 달라고 했는데 안 뜰 때(noShow)는 이용자 탓이 아니라 안내 화면으로 대신
+      if (r === "unavailable" && BLOCKED.includes(why)) throw new Error(T("광고를 불러오지 못해서 보상이 없어요. 광고 차단 프로그램을 쓰고 있다면 이 사이트에서는 꺼 주세요.") + ` (${why})`);
       if (r === undefined || r === "unavailable") r = await showTest(title, t.minSeconds, r === "unavailable" ? why : "");   // 테스트 광고, 또는 구글 광고를 못 불러옴 → 안내 화면으로 대신 (보상은 그대로)
       if (r !== "viewed") throw new Error(r === "cancelled" ? T("광고를 취소했어요.") : r === "skipped" ? T("광고를 끝까지 보지 않아서 보상이 없어요.") + (trace.length ? ` (${trace.join(">")})` : "") : T("지금은 광고를 불러올 수 없어요. 잠시 뒤 다시 시도해 주세요."));
       // 서버는 광고를 시작하고 최소 시간이 지나야 티켓을 받아 줌
@@ -11199,51 +11207,28 @@
     }
   }
 
-  // ---- 무료 선물 (dc#105): 3시간마다 광고를 보면 세트·유니크 3개를 보여 주고 하나를 골라 받음 ----
-  // 원본 사이트: 서버(bonus.php)가 서버에 기록된 진행에 맞춰 만들고, 고른 시드를 기록 (랭킹·거래소에서 인정)
+  // ---- 무료 선물 (dc#105 → dc#183 펫): 3시간마다 광고를 보면 아직 없는 펫 3마리를 보여 주고 1마리를 골라 받음 ----
+  // 정식 v2에서 새 판마다 장비를 비우게 되면서(dc#165) 장비 선물(세트·유니크)이 남지 않아 펫으로 바꿈. 펫은 계정에 계속 남음
+  //   고르는 규칙은 RLMonsters.giftPets: 한 칸은 보스·네임드, 두 칸은 보통 몬스터, 등급은 그 몬스터를 쓰러뜨렸을 때의 등급표
+  // 원본 사이트: 서버(bonus.php)가 만들고, 로그인 사용자는 고른 펫을 계정 펫 목록에 바로 넣음. 게스트는 이 기기에 두었다가 로그인하면 올림(PetSync)
   //   로그인 사용자는 고를 때 10% 확률로 캐시 1~3개가 우편함으로 (캐시는 Xsolla 계정에 들어가서 게스트는 없음)
   // 포털 빌드(dc#102): 서버가 없어서 이 기기에서 같은 규칙으로 만들고, 3시간은 이 기기에 저장. 광고는 포털의 보상 광고
-  // 수준: 나이트메어 완료 → 헬(지옥의 세트 + 헬에서 만난 네임드 보스의 유니크), 일반 던전 완료 → 나이트메어 세트, 그 전 → 일반 세트
-  // 받을 수 있으면(또는 아직 안 고른 선물이 있으면) 게임 화면 오른쪽 위에 반짝이는 배너
+  // 받을 수 있으면(또는 아직 안 고른 선물이 있으면) 게임 화면 오른쪽 위에 반짝이는 배너. 펫을 모두 모으면 배너가 뜨지 않음
   const Gift = (() => {
-    const HOURS = 3, UNIQUE_SHARE = 0.5;
+    const HOURS = 3;
     const banner = document.getElementById("gift-banner"), modalEl = document.getElementById("gift-modal");
     const cards = document.getElementById("gift-cards"), msg = document.getElementById("gift-msg");
     let st = null, busy = false, picking = false;
     const enabled = () => !!PORTAL || !!RANKING_API;
     const localKey = () => `rl_gift:${Inv.owner()}`;
     const readLocal = () => { try { return JSON.parse(store.get(localKey()) || "null") || {}; } catch { return {}; } };
+    // 예전(장비) 선물이 이 기기에 남아 있으면 버림 (포털 빌드, dc#183): 다시 받을 수 있게
     function localStatus() {
-      const L = readLocal(), next = (L.at || 0) + HOURS * 3600000;
-      return { hours: HOURS, pending: L.pending || null, ready: !L.pending && Date.now() >= next, nextAt: L.pending ? null : Math.max(Date.now(), next), cash: null, local: true };
+      const L = readLocal(), pend = L.pending?.offers?.[0]?.key ? L.pending : null, next = (L.at || 0) + HOURS * 3600000;
+      return { hours: HOURS, pending: pend, ready: !pend && Date.now() >= next, nextAt: pend ? null : Math.max(Date.now(), next), cash: null, local: true };
     }
-    // 이 기기의 진행 → 선물 수준 (서버 bonus_tier와 같은 규칙)
-    function localTier() {
-      if (nmCleared) { const n = Math.max(1, Math.min(HELL.floors, hellBest)); return { tier: "hell", z: "j", n, lvl: HELL.itemBase + n }; }
-      if (cleared) { const n = Math.max(1, Math.min(NM.floors, nmBest)); return { tier: "nightmare", z: "n", n, lvl: NM.itemBase + n }; }
-      const n = Math.max(1, Math.min(RLMonsters.MAX_FLOOR, bestDepth));
-      return { tier: "normal", z: "e", n, lvl: RLMonsters.effLevel(n) };
-    }
-    const toRef = (it) => ({ seed: it.seed, src: it.src, lvl: it.lvl, v: 4, enh: 0, r: RLItems.RULES_REV, id: it.id });
-    // 선물 3개 (서버 bonus_make와 같은 규칙: 서로 다른 부위의 세트, 헬은 만난 네임드 보스의 유니크가 반쯤)
-    function localMake(id, t) {
-      const out = [], slots = [], uqs = [];
-      const named = t.tier === "hell" ? Object.keys(RLItems.UNIQUE.items).filter(k => RLItems.UNIQUE.items[k].boss <= t.n) : [];
-      for (let k = 0; k < 3; k++) {
-        const left = named.filter(u => !uqs.includes(u));
-        if (left.length && Math.random() < UNIQUE_SHARE) {
-          const uq = left[Math.floor(Math.random() * left.length)], U = RLItems.UNIQUE.items[uq];
-          let got = null;
-          for (let i = 0; i < 2000 && !got; i++) { const it = RLItems.generateUnique(`bonus|${id}|j${U.boss}|${U.acc ? "a" : "u"}${i}`, HELL.itemBase + U.boss); if (it.uq === uq) got = it; }
-          if (got) { out.push(got); uqs.push(uq); continue; }
-        }
-        for (let i = 0; i < 5000; i++) {
-          const it = RLItems.generate(`bonus|${id}|${t.z}${t.n}|s${k}_${i}`, "boss", t.lvl);
-          if (it.rarity === "set" && (!slots.includes(it.slot) || i > 3000)) { out.push(it); slots.push(it.slot); break; }
-        }
-      }
-      return { id, tier: t.tier, offers: out.map(toRef), createdAt: Date.now() };
-    }
+    const haveKeys = () => Object.keys(Inv.pets().have);
+    const allPets = () => !RLMonsters.giftPets(haveKeys()).length;
     const hex16 = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, "0")).join("");
 
     async function refresh() {
@@ -11254,26 +11239,27 @@
       return st;
     }
     function render() {
-      const show = !!st && (st.ready || !!st.pending) && scene !== "jump";
+      const show = !!st && (!!st.pending || (st.ready && !allPets())) && scene !== "jump";
       banner.hidden = !show;
-      if (show) banner.textContent = st.pending ? T("🎁 선물 고르기") : T("🎁 무료 선물 (광고)");
+      if (show) banner.textContent = st.pending ? T("🎁 펫 고르기") : T("🎁 무료 선물 (광고)");
       banner.disabled = busy;
     }
-    // 배너 누르기: 고르지 않은 선물이 있으면 바로 창, 아니면 광고를 보고 선물 3개
+    // 배너 누르기: 고르지 않은 선물이 있으면 바로 창, 아니면 광고를 보고 펫 3마리
     async function claim() {
       if (busy || !st) return;
       busy = true; render();
       try {
         if (!st.pending) {
+          if (allPets()) throw new Error(T("펫을 모두 모아서 더 받을 펫이 없어요."));
           if (PORTAL) {
             if (!(await portalAdBreak(true))) throw new Error(T("광고를 끝까지 보지 않아서 선물이 없어요."));
             const L = readLocal();
-            L.at = Date.now(); L.pending = localMake(hex16(), localTier());
+            L.at = Date.now(); L.pending = { id: hex16(), offers: RLMonsters.giftPets(haveKeys()), createdAt: Date.now() };
             store.set(localKey(), JSON.stringify(L));
             st = localStatus();
           } else {
             const ticket = await Ads.watch("bonus", T("무료 선물"));
-            st = await marketCall("bonus_open", { body: { adTicket: ticket } });
+            st = await marketCall("bonus_open", { body: { adTicket: ticket, have: haveKeys() } });
           }
         }
         if (st.pending) open();
@@ -11283,34 +11269,32 @@
       }
       busy = false; render();
     }
-    function card(ref, i) {
-      const it = itemFromRef(ref);
-      if (!it) return el("div", {}, "?");
-      const U = it.uq ? RLItems.UNIQUE.items[it.uq] : null, set = it.set ? RLItems.SETS[it.set] : null;
-      const stats = [...(it.main || []), ...(it.lines || [])].map(([k, v]) => RLItems.formatStat(k, v)).join(" · ");
-      return el("button", { type: "button", className: "gift-card", style: { borderColor: rarityColor(it) }, onclick: () => pick(i, it) },
-        el("div", {}, itemIcon(it), el("b", { style: { color: rarityColor(it) } }, RLItems.itemName(it))),
-        el("div", { className: "meta" }, `${RLItems.SLOT_NAMES[it.slot]} · ${T("레벨 {0}", it.lvl)}` + (set ? ` · ${set.name}` : "") + (it.ancient ? ` · ${T("고대")}` : "")),
-        U ? el("div", { className: "meta" }, U.text) : null,
-        el("div", { className: "lines" }, stats),
-        el("div", { className: "pick" }, T("이걸로 받기")));
+    const SRC = { elite: "정예", boss: "보스", named: "네임드" };
+    function card(pet, i) {
+      const M = RLMonsters, G = M.petGrade(pet.g), owned = Inv.hasPet(pet.key);
+      return el("button", { type: "button", className: "gift-card", style: { borderColor: G.color }, disabled: owned, onclick: () => pick(i, pet) },
+        el("div", { className: "head" }, Sprites.icon(M.petSprite(pet.key)), el("b", { style: { color: G.color } }, M.petName(pet.key))),
+        el("div", { className: "meta" }, `${T("🐾 펫")} · ${T(G.name)} · ${T(SRC[pet.src] || "정예")}`),
+        el("div", { className: "lines" }, `${T("범위 {0}", G.range >= 99 ? T("지도 전체") : T("{0}칸", G.range))} · ${T("한 턴에 {0}칸", G.speed)}`),
+        el("div", { className: "pick" }, owned ? T("이미 있어요") : T("이걸로 받기")));
     }
     function open() {
       if (!st?.pending) return;
-      const tier = { hell: T("헬 (지옥의)"), nightmare: T("나이트메어 (악몽의)"), normal: T("일반 던전") }[st.pending.tier] || "";
-      document.getElementById("gift-sub").textContent = T("{0} 선물이에요. 하나만 골라 가방에 넣어요 (나머지는 사라져요). 다음 선물은 광고를 본 때부터 {1}시간 뒤예요.", tier, HOURS)
+      document.getElementById("gift-sub").textContent = T("아직 없는 펫 중 하나를 골라요 (나머지는 사라져요). 펫은 판이 끝나도 계속 남고, 데리고 다니면 지도에 남은 아이템을 대신 주워 와요. 다음 선물은 광고를 본 때부터 {0}시간 뒤예요.", HOURS)
         + (st.cash ? " " + T("로그인 계정은 {0}% 확률로 캐시 {1}~{2}개도 우편함으로 와요.", Math.round(st.cash.chance * 100), st.cash.min, st.cash.max) : "");
-      cards.replaceChildren(...st.pending.offers.map(card));
+      const offers = st.pending.offers || [];
+      cards.replaceChildren(...offers.map(card));
       msg.textContent = ""; msg.className = "";
+      if (!offers.length) say(T("펫을 모두 모아서 더 받을 펫이 없어요."), "bad");
       modalEl.hidden = false;
-      cards.querySelector("button")?.focus();
+      cards.querySelector("button:not([disabled])")?.focus();
     }
     const close = () => { modalEl.hidden = true; };
     const say = (text, cls) => { msg.textContent = text; msg.className = cls ? `msg-${cls}` : ""; };
-    async function pick(i, it) {
+    async function pick(i, pet) {
       if (picking || !st?.pending) return;
-      if (Inv.full()) return say(T("가방이 가득 찼어요 ({0}칸). 인벤토리에서 정리한 뒤 골라 주세요.", BAG_SIZE), "bad");
-      if (!(await ask(T("{0}을(를) 고를까요? 고른 뒤에는 바꿀 수 없어요.", RLItems.itemName(it))))) return;
+      const M = RLMonsters, G = M.petGrade(pet.g), name = M.petName(pet.key);
+      if (!(await ask(T("펫 {0}을(를) 고를까요? 고른 뒤에는 바꿀 수 없어요.", name)))) return;
       picking = true;
       try {
         let cash = 0, mail = null;
@@ -11318,24 +11302,27 @@
           const L = readLocal();
           if (!L.pending) throw new Error(T("이미 받았거나 없는 선물이에요."));
           L.pending = null; store.set(localKey(), JSON.stringify(L));
+          Inv.addPet(pet.key, pet.g, pet.src);
         } else {
           const r = await marketCall("bonus_pick", { body: { id: st.pending.id, pick: i } });
-          const got = itemFromRef(r.item);
-          if (!got || got.id !== it.id) throw new Error(T("아이템을 만들 수 없어요. 게임을 새로고침해 주세요."));
+          if (r.pets) Inv.loadPets(r.pets);   // 로그인 사용자: 서버가 계정 펫 목록에 넣음
+          else Inv.addPet(r.pet.key, r.pet.g, r.pet.src);   // 게스트: 이 기기에 (로그인하면 PetSync가 올림)
           cash = r.cash || 0; mail = r.mail;
         }
-        Inv.add(it, { from: "gift" });
-        Sfx("drop", it.rarity);
-        log(T("🎁 무료 선물로 {0}을(를) 받았다!", RLItems.itemName(it)), "good");
+        Sfx("levelup");
+        log(T("🎁 무료 선물로 펫 [{0}] {1}을(를) 받았다! 가방에서 데리고 다닐 펫을 고를 수 있어요.", T(G.name), name), null, G.color);
         if (cash) { log(T("🎉 보너스! 캐시 ◆{0}이(가) 우편함에 왔다.", cash), "rainbow"); if (mail != null) setMailCount(mail); }
+        Pet.place();
+        if (!invModal.hidden) renderInventory();
         saveGame(true);
-        Ranking.schedule();
         close();
       } catch (e) {
         say(e.message, "bad");
+        if (e.code === "have") await PetSync.sync();   // 던전에서 이미 얻은 펫: 서버 목록을 받아 와서 그 카드를 "이미 있어요"로
       }
       picking = false;
       await refresh();
+      if (!modalEl.hidden && st?.pending) cards.replaceChildren(...(st.pending.offers || []).map(card));
     }
     banner.addEventListener("click", (e) => { e.currentTarget.blur(); claim(); });
     document.getElementById("gift-close").addEventListener("click", close);

@@ -36,7 +36,10 @@ try {
   // ---- 규칙이 monsters.js와 같음 ----
   const P = JSON.parse(execFileSync("php", ["-r", `define('RANKING_NO_ROUTE', 1); putenv('RANKING_CONFIG=${CFG}'); require '${path.join(REPO, "ranking-php/api.php")}';
     $g = []; foreach (array_keys(PET_ODDS) as $s) { $g[$s] = pet_grades_for($s, false); $g[$s . '@'] = pet_grades_for($s, true); }
-    echo json_encode(['monsters' => PET_MONSTERS, 'grades' => PET_GRADES, 'odds' => $g, 'noskin' => PET_NO_SKIN]);`], { encoding: "utf8" }));
+    $src = []; foreach (PET_MONSTERS as $id) $src[$id] = pet_src_of($id);
+    echo json_encode(['monsters' => PET_MONSTERS, 'grades' => PET_GRADES, 'odds' => $g, 'noskin' => PET_NO_SKIN, 'src' => $src, 'w' => PET_ODDS_W]);`], { encoding: "utf8" }));
+  // 무료 선물 펫 (dc#183): 몬스터마다 떨어뜨리는 종류(보스·네임드·정예)와 등급 비율이 monsters.js와 같음
+  check("gift pets: boss/named/elite of each monster and grade odds are the same as monsters.js", M.petMonsters().every(id => P.src[id] === M.petSrcOf(id)) && JSON.stringify(P.w) === JSON.stringify(M.PETS.odds), JSON.stringify([P.src, P.w]));
   check("pet monsters in pets.php = monsters.js petMonsters()", JSON.stringify([...P.monsters].sort()) === JSON.stringify([...M.petMonsters()].sort()), JSON.stringify(P.monsters));
   check("grades in the same order", JSON.stringify(P.grades) === JSON.stringify(M.PET_GRADES));
   check("grades each source can give (and one step up for event pets) are the same", ["elite", "boss", "named"].every(s => JSON.stringify(P.odds[s]) === JSON.stringify(M.petGradesFor(s, false)) && JSON.stringify(P.odds[s + "@"]) === JSON.stringify(M.petGradesFor(s, true))), JSON.stringify(P.odds));

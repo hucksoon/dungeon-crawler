@@ -39,13 +39,9 @@ function rankingRows() {
   return names.map((name, i) => { const it = I.generate(`blogrank|${i}`, "golden", 70 - i * 6);
     return { rank: i + 1, id: `b${i}`.padEnd(16, "0"), name, guest: name.startsWith("게스트"), stage: 51 - i * 5, bought: false, itemBought: false, revived: i === 1 || i === 4, item: { rarity: it.rarity, enh: 10 - i, lvl: it.lvl, name: I.itemName(it), ref: null } }; });
 }
-// 블로그용 무료 선물: 헬 30층까지 간 사람 (구미호의 유니크 + 지옥의 세트 2개, 서버 bonus_make와 같은 시드 모양)
+// 블로그용 무료 선물 (dc#183): 아직 없는 펫 3마리 — 한 칸은 보스·네임드, 두 칸은 일반 몬스터 (서버 bonus_pets와 같은 모양)
 function giftOffers() {
-  const id = "b10950b10950b109", ref = (it) => ({ seed: it.seed, src: it.src, lvl: it.lvl, v: 4, enh: 0, r: I.RULES_REV, id: it.id });
-  const uq = Object.keys(I.UNIQUE.items).find(k => I.UNIQUE.items[k].boss === 20 && !I.UNIQUE.items[k].acc), U = I.UNIQUE.items[uq];
-  let u = null; for (let i = 0; !u; i++) { const it = I.generateUnique(`bonus|${id}|j${U.boss}|u${i}`, M.HELL.itemBase + U.boss); if (it.uq === uq) u = it; }
-  const sets = []; for (let k = 1; sets.length < 2; k++) for (let i = 0; i < 5000; i++) { const it = I.generate(`bonus|${id}|j30|s${k}_${i}`, "boss", M.HELL.itemBase + 30); if (it.rarity === "set" && !sets.some(x => x.slot === it.slot) && it.slot !== u.slot) { sets.push(it); break; } }
-  return [sets[0], u, sets[1]].map(ref);
+  return [{ key: "gumiho", g: "legend", src: "named" }, { key: "phoenix", g: "rare", src: "elite" }, { key: "wolf", g: "epic", src: "elite" }];
 }
 const json = (r, o, status = 200) => r.fulfill({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, body: JSON.stringify(o) });
 
@@ -71,7 +67,7 @@ async function open({ file = "", seed = {}, scene = "dungeon", lang = "ko", api 
     if (route === "lobby" && others) return json(r, { me: { id: "me".padEnd(16, "0"), name: "게스트 #b10950" }, players: others.map(([name, x, skins]) => ({ id: name.slice(-6).padEnd(16, "0"), name, scene: "lobby", x, y: 10, ...(skins ? { skins } : {}) })), mail: 0 });
     if (route === "geo") return json(r, { country: lang === "ja" ? "JP" : lang === "en" ? "US" : "KR" });
     // 무료 선물 (dc#105): 받을 수 있음 → 광고 → 헬 선물 (유니크 1 + 지옥의 세트 2)
-    if (route === "bonus_status") return json(r, { hours: 3, ready: true, pending: null, nextAt: Date.now(), tier: "hell", cash: { chance: 0.1, min: 1, max: 3 } });
+    if (route === "bonus_status") return json(r, { hours: 3, ready: true, pending: null, nextAt: Date.now(), cash: { chance: 0.1, min: 1, max: 3 } });
     // 이벤트 (dc#130): 할로윈 기간, 호박 머리·사신의 낫을 가진 사람 (호박 사탕 4개)
     //   evPatch: 장면마다 바꿔 보기 (예: 첫날 오전 10시 전, dc#136)
     if (route === "event_status") return json(r, evPatch({ day: "2026-11-02", login: true, price: 6, sku: "event_coin", skins: ["pumpkin_head", "reaper_scythe"], balance: 4, earned: 16, claimed: false,
@@ -79,7 +75,7 @@ async function open({ file = "", seed = {}, scene = "dungeon", lang = "ko", api 
     if (route === "entry_status") return json(r, { day: "2026-10-28", free: 5, used: 0, left: 5, unlimited: false, ads: { entry: 30, revive: 1000, fee: 3, bonus: 8 }, adCaps: { entry: 30, revive: 1000, fee: 3, bonus: 8 }, adMinSeconds: 1 });
     if (route === "ad_start") return json(r, { ticket: "0".repeat(16), minSeconds: 1, left: 7 });
     if (route === "revive_ad") return json(r, { ok: true, day: "2026-10-28", free: 5, used: 0, left: 5, unlimited: false, ads: { entry: 30, revive: 999, fee: 3, bonus: 8 }, adCaps: { entry: 30, revive: 1000, fee: 3, bonus: 8 }, adMinSeconds: 1 });
-    if (route === "bonus_open") return json(r, { hours: 3, ready: false, nextAt: null, tier: "hell", cash: { chance: 0.1, min: 1, max: 3 }, pending: { id: "b10950b10950b109", tier: "hell", offers: giftOffers(), createdAt: Date.now() } });
+    if (route === "bonus_open") return json(r, { hours: 3, ready: false, nextAt: null, cash: { chance: 0.1, min: 1, max: 3 }, pending: { id: "b10950b10950b109", tier: "pet", offers: giftOffers(), createdAt: Date.now() } });
     if (route === "box_order") return json(r, { ready: true, revoked: false, mail: 10, items: Array.from({ length: 10 }, (_, i) => { const it = I.generate(`box|o77001234|${i}`, "box", 40); return { seed: it.seed, src: "box", lvl: it.lvl, v: 4, r: it.r, enh: 0, id: it.id }; }) });
     return json(r, {}); });
   await ctx.route(STORE + "/**", r => { const p = new URL(r.request().url()).pathname.replace("/api/v2/project/317991", "");
@@ -92,6 +88,8 @@ async function open({ file = "", seed = {}, scene = "dungeon", lang = "ko", api 
     return r.fulfill({ status: 204, headers: { "access-control-allow-origin": "*" } }); });
   await ctx.route("https://login.xsolla.com/**", r => json(r, []));
   await ctx.route(/googlesyndication|doubleclick|google-analytics|googletagmanager/, r => r.abort());
+  // 구글 보상형 광고는 "광고 없음"이라고 답하는 가짜 → 5초 안내 화면 (막으면 광고 차단으로 보고 보상이 없음, dc#183)
+  await ctx.route(/googlesyndication\.com\/pagead\/js\/adsbygoogle\.js/, r => r.fulfill({ contentType: "text/javascript", body: '(function(){function run(o){if(o&&o.type==="reward")setTimeout(function(){o.adBreakDone&&o.adBreakDone({breakStatus:"notReady"})},30)}var q=window.adsbygoogle||[];window.adsbygoogle={push:run};for(var i=0;i<q.length;i++)run(q[i])})();' }));
   const b64u = (s) => Buffer.from(s).toString("base64url");
   const auth = loggedIn ? JSON.stringify({ access: `${b64u('{"alg":"none"}')}.${b64u(JSON.stringify({ sub: "blog-shot-user", exp: 4e9 }))}.x`, refresh: "r", exp: Date.now() + 36e5 }) : null;
   // portal: 포털 빌드(dc#102)처럼 window.RL_PORTAL을 넣음 (광고는 바로 끝남)
@@ -588,7 +586,14 @@ const SCENES = [
     const o = await open({ scene: "lobby", api: true, dsf: 1.6, seed: { rl_save: save(40, "blog-gift"), "rl_inv:g:DEV": inv(g40) } });
     await o.page.locator("#gift-banner").waitFor({ state: "visible", timeout: 5000 }); await sleep(600);
     return { ...o, shot: "#stage" }; }],
-  ["gift-pick", "광고를 보고 나면 세트·유니크 3개 중 하나를 골라요", async () => {
+  ["gift-pick", "광고를 보고 나면 세트·유니크 3개 중 하나를 골라요 (dc#183부터는 펫)", async () => {
+    const o = await open({ scene: "lobby", api: true, dsf: 1.6, seed: { rl_save: save(40, "blog-gift"), "rl_inv:g:DEV": inv(g40) } });
+    await o.page.locator("#gift-banner").click();
+    await o.page.locator("#ad-claim:not([disabled])").waitFor({ timeout: 5000 }); await o.page.locator("#ad-claim").click();
+    await o.page.locator("#gift-modal").waitFor({ state: "visible", timeout: 5000 }); await sleep(300);
+    return { ...o, shot: ".modal.gift" }; }],
+  // 무료 선물 펫 (dc#183): 아직 없는 펫 3마리 (보스·네임드 한 칸 + 일반 몬스터 두 칸)
+  ["gift-pets", "광고를 보고 나면 아직 없는 펫 3마리 중 하나를 골라요", async () => {
     const o = await open({ scene: "lobby", api: true, dsf: 1.6, seed: { rl_save: save(40, "blog-gift"), "rl_inv:g:DEV": inv(g40) } });
     await o.page.locator("#gift-banner").click();
     await o.page.locator("#ad-claim:not([disabled])").waitFor({ timeout: 5000 }); await o.page.locator("#ad-claim").click();
