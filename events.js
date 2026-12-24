@@ -15,16 +15,20 @@
   const SKINS = {
     pumpkin_head: { slot: "head", theme: "halloween", sprite: "skin_pumpkin_head", name: { ko: "호박 머리", en: "Pumpkin Head", ja: "かぼちゃ頭" } },
     reaper_scythe: { slot: "weapon", theme: "halloween", sprite: "skin_scythe", name: { ko: "사신의 낫", en: "Reaper's Scythe", ja: "死神の鎌" } },
+    santa_hat: { slot: "head", theme: "winter", sprite: "skin_santa_hat", art: [9, 0, 16], name: { ko: "산타 모자", en: "Santa Hat", ja: "サンタ帽" } },   // dc#182
+    candy_cane: { slot: "weapon", theme: "winter", sprite: "skin_candy_cane", name: { ko: "지팡이 사탕", en: "Candy Cane", ja: "キャンディケイン" } },
   };
-  // 테마: 이벤트 재화 이름, 교환할 수 있는 스킨, 기간 동안 바꿀 게임 로고 (dc#133)
+  // 테마: 이벤트 재화 이름, 교환할 수 있는 스킨, 기간 동안 바꿀 게임 로고 (dc#133), 배너·상점에 붙는 그림 글자 (dc#182)
   const THEMES = {
-    halloween: { coin: { ko: "호박 사탕", en: "Pumpkin Candy", ja: "かぼちゃキャンディ" }, skins: ["pumpkin_head", "reaper_scythe"], logo: "img/logo-halloween.webp" },
+    halloween: { icon: "🎃", coin: { ko: "호박 사탕", en: "Pumpkin Candy", ja: "かぼちゃキャンディ" }, skins: ["pumpkin_head", "reaper_scythe"], logo: "img/logo-halloween.webp" },
+    winter: { icon: "🎄", coin: { ko: "눈꽃 결정", en: "Snowflake", ja: "雪の結晶" }, skins: ["santa_hat", "candy_cane"], logo: "img/logo-winter.webp" },   // dc#182
   };
   const EVENTS = [
     { id: "halloween-2026", theme: "halloween", ready: true, start: "2026-10-31", end: "2026-11-13", name: { ko: "할로윈", en: "Halloween", ja: "ハロウィン" },
       days: { "2026-11-11": { bonus: 1, name: { ko: "빼빼로데이", en: "Pepero Day", ja: "ポッキーの日" } } } },
     { id: "exam-2026", theme: null, ready: false, start: "2026-11-19", end: "2026-12-02", name: { ko: "수능 끝 + 블랙프라이데이", en: "Exams Over + Black Friday", ja: "受験おつかれ + ブラックフライデー" } },
-    { id: "winter-2026", theme: null, ready: false, start: "2026-12-21", end: "2027-01-03", name: { ko: "겨울 (크리스마스·새해)", en: "Winter (Christmas & New Year)", ja: "冬 (クリスマス・お正月)" } },
+    { id: "winter-2026", theme: "winter", ready: true, start: "2026-12-21", end: "2027-01-03", name: { ko: "겨울 (크리스마스·새해)", en: "Winter (Christmas & New Year)", ja: "冬 (クリスマス・お正月)" },
+      days: { "2026-12-25": { bonus: 1, name: { ko: "크리스마스", en: "Christmas", ja: "クリスマス" } }, "2027-01-01": { bonus: 1, name: { ko: "새해 첫날", en: "New Year's Day", ja: "元日" } } } },
     { id: "seollal-2027", theme: null, ready: false, start: "2027-02-01", end: "2027-02-14", name: { ko: "설날", en: "Lunar New Year", ja: "旧正月" },
       days: { "2027-02-14": { bonus: 1, name: { ko: "밸런타인데이", en: "Valentine's Day", ja: "バレンタインデー" } } } },
     { id: "whiteday-2027", theme: null, ready: false, start: "2027-03-08", end: "2027-03-21", name: { ko: "화이트데이", en: "White Day", ja: "ホワイトデー" } },

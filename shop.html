@@ -118,6 +118,10 @@
   #event-sec h2 { color: #ff9a3a; text-shadow: 0 0 8px rgba(255, 140, 40, 0.35); }
   .card.event { border-color: #a0522d; background: linear-gradient(160deg, #241426, var(--panel) 70%); }
   .art.event-art { color: #ff9a3a; text-shadow: 0 0 12px rgba(255, 140, 40, 0.5); }
+  /* 겨울 이벤트 (dc#182): 눈빛 파랑 */
+  #event-sec[data-theme="winter"] h2 { color: #9fdcff; text-shadow: 0 0 8px rgba(140, 210, 255, 0.4); }
+  #event-sec[data-theme="winter"] .card.event { border-color: #4a7fae; background: linear-gradient(160deg, #10243e, var(--panel) 70%); }
+  #event-sec[data-theme="winter"] .art.event-art { color: #bfe6ff; text-shadow: 0 0 12px rgba(160, 220, 255, 0.6); }
   .skin-art { width: 64px; height: 64px; margin: 6px auto 0; background-image: url(img/sprites.png); background-repeat: no-repeat; image-rendering: pixelated; }
   .ev-have { font-size: 12px; text-align: center; color: #ffcf7a; }
   .ev-cash-row { display: flex; gap: 6px; }
@@ -286,7 +290,7 @@
       errLoad: "상품을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.",
       errGeneric: (m) => `문제가 생겼어요: ${m}`, errCash: "캐시가 부족해요. 먼저 캐시를 충전해 주세요.",
       errAuth: "로그인이 만료됐어요. 게임에서 다시 계정을 연결해 주세요.",
-      evTitle: (n) => `🎃 ${n} 이벤트`,
+      evTitle: (n) => `${n} 이벤트`,
       evSub: (s, e, x, c, p) => `기간 ${s} ~ ${e}. 매일 ${c}을(를) 무료로 받고, ${p}개를 모으면 스킨으로 바꿀 수 있어요. 남은 ${c}은(는) ${x}까지 캐시로 1:1 교환할 수 있고, 그 뒤에 남은 것은 자동으로 캐시로 바뀌어 게임 우편함에 들어가요.`,
       evDaily: (c) => `오늘의 무료 ${c}`, evDailyDesc: (n) => `하루 한 번 ${n}개 (매일 오전 10시에 다시 받을 수 있어요)`, evDayBonus: (d, n) => `오늘은 ${d}! ${n}개를 받아요`,
       evHave: (c, n) => `가진 ${c}: ${n}개`, evClaim: "무료로 받기", evClaimed: "오늘은 받았어요 · 오전 10시에 또 받기", evNotReady: "아직 준비 중이에요. 잠시 뒤 다시 시도해 주세요.", evClosed: "받기 기간이 끝났어요", evSoon: "오전 10시부터 받을 수 있어요", evLogin: "로그인하고 받기",
@@ -324,7 +328,7 @@
       errLoad: "Couldn't load the shop. Please try again later.",
       errGeneric: (m) => `Something went wrong: ${m}`, errCash: "Not enough Cash. Top up first.",
       errAuth: "Your login expired. Please connect your account in the game again.",
-      evTitle: (n) => `🎃 ${n} event`,
+      evTitle: (n) => `${n} event`,
       evSub: (s, e, x, c, p) => `${s} – ${e}. Get free ${c} every day and trade ${p} for a skin. Leftover ${c} can be exchanged 1:1 for Cash until ${x}; after that, whatever is left becomes Cash automatically and goes to your in-game mailbox.`,
       evDaily: (c) => `Today's free ${c}`, evDailyDesc: (n) => `${n} once a day (resets at 10:00 Korea time)`, evDayBonus: (d, n) => `It's ${d}! You get ${n} today`,
       evHave: (c, n) => `Your ${c}: ${n}`, evClaim: "Get for free", evClaimed: "Got it today · Again at 10:00 (KST)", evNotReady: "Not ready yet. Please try again shortly.", evClosed: "The daily gift has ended", evSoon: "Available from 10:00 (KST)", evLogin: "Log in to get",
@@ -362,7 +366,7 @@
       errLoad: "ショップを読み込めませんでした。しばらくしてからお試しください。",
       errGeneric: (m) => `問題が発生しました: ${m}`, errCash: "キャッシュが足りません。先にチャージしてください。",
       errAuth: "ログインの有効期限が切れました。ゲームでもう一度アカウントを連携してください。",
-      evTitle: (n) => `🎃 ${n}イベント`,
+      evTitle: (n) => `${n}イベント`,
       evSub: (s, e, x, c, p) => `期間 ${s} ~ ${e}。毎日${c}を無料で受け取り、${p}個集めるとスキンと交換できます。残った${c}は${x}までキャッシュと1:1で交換でき、その後に残った分は自動でキャッシュになりゲームの郵便受けに届きます。`,
       evDaily: (c) => `今日の無料${c}`, evDailyDesc: (n) => `1日1回 ${n}個 (毎日韓国時間午前10時にリセット)`, evDayBonus: (d, n) => `今日は${d}！${n}個もらえます`,
       evHave: (c, n) => `持っている${c}: ${n}個`, evClaim: "無料で受け取る", evClaimed: "今日は受け取り済み · 午前10時にまた", evNotReady: "まだ準備中です。しばらくしてからお試しください。", evClosed: "受け取り期間は終了しました", evSoon: "午前10時から受け取れます", evLogin: "ログインして受け取る",
@@ -537,8 +541,9 @@
     const sec = $("event-sec"), e = ev?.event, def = e && EV.byId(e.id);
     sec.hidden = !def;
     if (!def) return;
-    const coin = evText(EV.THEMES[e.theme]?.coin), login = !!ev.login;
-    $("event-title").textContent = t("evTitle", evText(def.name));
+    const coin = evText(EV.THEMES[e.theme]?.coin), login = !!ev.login, icon = EV.THEMES[e.theme]?.icon || "🎁";   // dc#182: 테마 그림 글자 (🎃 · 🎄)
+    sec.dataset.theme = e.theme;
+    $("event-title").textContent = icon + " " + t("evTitle", evText(def.name));
     $("event-sub").textContent = t("evSub", evDay(e.start), evDay(e.end), evDay(e.exchangeUntil), coin, ev.price || EV.SKIN_PRICE);
     const toLogin = () => (location.href = "./?login=shop");
     const have = el("div", { className: "ev-have", textContent: t("evHave", coin, ev.balance || 0) });
@@ -552,7 +557,7 @@
     // Xsolla는 오늘 받았다는데(can_be_bought false) 서버 기록이 없으면: 주문만 되고 못 꺼낸 것 → 눌러서 꺼냄 (evClaim이 제한 오류를 넘기고 event_claim)
     else { claim.textContent = t("evClaim"); claim.onclick = () => evClaim(coin); }
     const cards = [el("div", { className: "card event" },
-      el("div", { className: "art event-art", textContent: "🎃" }),
+      el("div", { className: "art event-art", textContent: e.theme === "winter" ? "❄️" : icon }),
       el("div", { className: "name", textContent: t("evDaily", coin) }),
       el("div", { className: "desc", textContent: e.open && dayName ? t("evDayBonus", evText(dayName), e.today) : t("evDailyDesc", EV.DAILY) }),
       have, claim)];
@@ -560,7 +565,9 @@
     for (const id of e.skins) {
       const S = EV.SKINS[id], c = SP?.map[S.sprite], owned = (ev.skins || []).includes(id), price = ev.price || EV.SKIN_PRICE;
       const art = el("div", { className: "skin-art" });
-      if (c) { art.style.backgroundSize = `${SP.cols * 64}px ${SP.rows * 64}px`; art.style.backgroundPosition = `-${c[0] * 64}px -${c[1] * 64}px`; }
+      // art: [x, y, 크기] 그림 칸(32px)에서 그 부분만 크게 (작은 모자 등, dc#182). 없으면 칸 전체를 2배로
+      const [ax, ay, as] = S.art || [0, 0, 32], z = 64 / as;
+      if (c) { art.style.backgroundSize = `${SP.cols * 32 * z}px ${SP.rows * 32 * z}px`; art.style.backgroundPosition = `-${(c[0] * 32 + ax) * z}px -${(c[1] * 32 + ay) * z}px`; }
       const b = el("button", { type: "button", className: "primary", dataset: { skin: id } });
       if (!login) { b.textContent = t("evLogin"); b.onclick = toLogin; }
       else if (owned) { b.textContent = t("evOwned"); b.disabled = true; b.className = ""; }

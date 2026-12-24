@@ -707,6 +707,9 @@
   /* 이벤트 (dc#130): 마을 오른쪽 위 (선물 배너가 있으면 그 아래) */
   #event-banner { position: absolute; right: 8px; top: 8px; z-index: 3; line-height: 1.3; font-size: 12.5px; font-weight: bold; padding: 5px 12px; border-radius: 999px;
     border: 2px solid #ffb35c; color: #fff3e0; background: linear-gradient(100deg, #3a1446, #7a2a8a 55%, #e8761e); cursor: pointer; box-shadow: 0 0 10px rgba(255, 140, 40, 0.55); }
+  #event-banner[data-theme="winter"] { border-color: #bfe6ff; color: #f4fbff; background: linear-gradient(100deg, #0f2a4a, #1f6a5a 55%, #c8303a); box-shadow: 0 0 10px rgba(160, 220, 255, 0.55); }   /* dc#182 */
+  #snow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }   /* 내리는 눈 (dc#182): 게임 화면 위, 버튼·글자 아래 */
+  #snow[hidden] { display: none; }
   #event-banner[hidden] { display: none; }
   #gift-banner:not([hidden]) ~ #event-banner { top: 46px; }
   @media (hover: hover) { #event-banner:hover { filter: brightness(1.15); color: #fff; } }
@@ -5867,11 +5870,12 @@
       const ev = !PORTAL && RANKING_API ? active() : null;
       banner.hidden = !ev || scene !== "lobby";
       if (banner.hidden) return;
-      const coin = name(E.THEMES[ev.theme]?.coin);
+      const coin = name(E.THEMES[ev.theme]?.coin), icon = E.THEMES[ev.theme]?.icon || "🎁";   // 테마 그림 글자 (dc#182: 할로윈 🎃 · 겨울 🎄)
       // 받기는 상점에서 버튼을 눌러야 (배너는 상점으로 가기만, dc#136). 첫날 0시~10시는 "오전 10시부터"
       const soon = st?.login && st.event && !st.event.open && st.day && st.day < st.event.start;
-      banner.textContent = soon ? T("🎃 {0} 이벤트 · 오전 10시부터 {1} 받기", name(ev.name), coin)
-        : st?.login && !st.claimed && st.event?.open ? T("🎃 {0} 이벤트 · 오늘의 {1} 받기", name(ev.name), coin) : T("🎃 {0} 이벤트 · {1} {2}개", name(ev.name), coin, st?.balance || 0);
+      banner.dataset.theme = ev.theme;
+      banner.textContent = icon + " " + (soon ? T("{0} 이벤트 · 오전 10시부터 {1} 받기", name(ev.name), coin)
+        : st?.login && !st.claimed && st.event?.open ? T("{0} 이벤트 · 오늘의 {1} 받기", name(ev.name), coin) : T("{0} 이벤트 · {1} {2}개", name(ev.name), coin, st?.balance || 0));
     }
     banner.addEventListener("click", () => { location.href = "shop.html#event"; });
     // 테마 로고 (dc#133): 기간이면 이벤트 로고, 아니면 원래 img/logo.webp 그대로
@@ -5880,6 +5884,37 @@
     return { theme, wear, sprite, owned, setWear, refresh, renderBanner, name, get status() { return st; } };
   })();
   window.RLEventsGame = { theme: () => Events.theme(), wear: (s) => Events.wear(s), status: () => Events.status };   // 시험용 (읽기만)
+
+  // ---- 내리는 눈 (dc#182): 겨울 테마일 때 마을·던전(2D·3D) 화면 위에 얇은 캔버스를 겹쳐 그림 (누르기는 그대로 아래로) ----
+  // 움직임 줄이기 설정이면 멈춘 눈송이만. 다른 화면(시작·도움말 등)이나 탭이 숨으면 그리지 않음
+  const Snow = (() => {
+    if (Events.theme() !== "winter") return { on: () => false };
+    const stage = document.getElementById("stage"), cv = document.createElement("canvas"), g = cv.getContext("2d");
+    cv.id = "snow"; cv.setAttribute("aria-hidden", "true"); stage.insertBefore(cv, document.getElementById("stage-pot"));   // 캔버스 바로 위, 버튼·글자 아래
+    const FLAKES = Array.from({ length: 70 }, (_, i) => ({ x: (i * 0.618) % 1, y: (i * 0.377) % 1, r: 0.6 + (i % 4) * 0.45, v: 0.035 + (i % 5) * 0.012, p: i * 2.3 }));
+    let last = performance.now(), shown = false;
+    const on = () => (scene === "lobby" || scene === "dungeon") && !document.hidden;
+    function frame(now) {
+      const dt = Math.min(0.1, (now - last) / 1000); last = now;
+      const vis = on();
+      if (vis !== shown) { shown = vis; cv.hidden = !vis; }
+      if (vis) {
+        const w = stage.clientWidth, h = stage.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
+        if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+        g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+        const k = Math.max(1, w / 640);   // 큰 화면에서는 눈송이도 조금 크게
+        for (const f of FLAKES) {
+          if (!reduceMotion) { f.y += f.v * dt * (scene === "dungeon" ? 0.7 : 1); if (f.y > 1.02) { f.y -= 1.04; f.x = (f.x + 0.37) % 1; } }
+          const x = (f.x + (reduceMotion ? 0 : 0.012 * Math.sin(now / 1000 * 0.8 + f.p))) * w, y = f.y * h;
+          g.fillStyle = `rgba(240, 247, 255, ${scene === "dungeon" ? 0.55 : 0.8})`;
+          g.beginPath(); g.arc(x, y, f.r * k, 0, Math.PI * 2); g.fill();
+        }
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    return { on: () => shown };
+  })();
 
   // ---- 렌더링 ----
   // ---- 픽셀 그림 (img/sprites.png, 만들기: tools/sprites-build.mjs) ----
@@ -7112,7 +7147,7 @@
     const arcAt = (now, t, ms) => { const p = (now - t) / ms; return p >= 0 && p < 1 ? Math.sin(p * Math.PI) : 0; };
     function handState(now) {
       const eq = Inv.equipped(), w = eq.weapon, off = eq.offhand, el = weaponElement(now), c = el && EL.colors[el];
-      const skin = w && Events.wear("weapon");   // 무기 스킨 (dc#130): 3D 손에는 낫 모델
+      const skin = w && Events.wear("weapon");   // 무기 스킨 (dc#130): 3D 손에는 스킨 모델 (낫 · 지팡이 사탕 dc#182)
       return { right: skin ? { ...w, skin } : w, left: off, kr: arcAt(now, swingT, 300), kl: arcAt(now, swingLT, 300), kb: arcAt(now, blockT, 420),
         glowR: w ? c : null, glowL: off && off.type !== "shield" ? c : null };
     }
@@ -8125,6 +8160,38 @@
       if (src) ctx.drawImage(src[0], src[1], src[2], 32, 32, cx - w / 2, bot - w + 1, w, w);
       else { ctx.fillStyle = "#e8761e"; ctx.beginPath(); ctx.ellipse(cx, bot - w * 0.32, w * 0.4, w * 0.3, 0, 0, Math.PI * 2); ctx.fill(); }
     }
+    // 겨울 (dc#182): 길가의 크리스마스트리 (3단 초록 잎, 꼭대기 별, 반짝이는 전구)
+    const TREE_LIGHTS = ["#ff5a5a", "#ffd84a", "#5ad1ff", "#9dff6a", "#ff8ae0"];
+    function xmasTree(cx, t) {
+      const bot = G * TILE, h = TILE * 1.5, w = TILE * 0.95;
+      const glow = ctx.createRadialGradient(cx, bot - h * 0.45, 1, cx, bot - h * 0.45, TILE * 1.1);
+      glow.addColorStop(0, "rgba(255, 220, 140, 0.22)"); glow.addColorStop(1, "rgba(255, 220, 140, 0)");
+      ctx.fillStyle = glow; ctx.fillRect(cx - TILE * 1.1, bot - h - TILE * 0.4, TILE * 2.2, h + TILE * 0.4);
+      ctx.fillStyle = "#4a2e1c"; ctx.fillRect(cx - 1.5, bot - h * 0.18, 3, h * 0.18);
+      for (let k = 0; k < 3; k++) {   // 아래 단부터
+        const y1 = bot - h * (0.15 + k * 0.25), y0 = y1 - h * 0.38, hw = w * (0.5 - k * 0.12);
+        ctx.fillStyle = k % 2 ? "#1f6b3a" : "#17592f";
+        ctx.beginPath(); ctx.moveTo(cx, y0); ctx.lineTo(cx + hw, y1); ctx.lineTo(cx - hw, y1); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "rgba(240, 248, 255, 0.85)"; ctx.fillRect(cx - hw + 1, y1 - 1, hw * 2 - 2, 1.2);   // 잎 끝에 쌓인 눈
+      }
+      for (let i = 0; i < 7; i++) {
+        const k = i / 7, y = bot - h * (0.2 + 0.68 * k), x = cx + (i % 2 ? 1 : -1) * w * (0.36 - 0.3 * k) * 0.8;
+        const on = reduceMotion ? 1 : 0.55 + 0.45 * Math.sin(t * 3 + i * 1.9 + cx);
+        ctx.save(); ctx.globalAlpha = on; ctx.shadowColor = TREE_LIGHTS[i % 5]; ctx.shadowBlur = 4;
+        ctx.fillStyle = TREE_LIGHTS[i % 5]; ctx.fillRect(x - 1, y - 1, 2, 2); ctx.restore();
+      }
+      ctx.save(); ctx.shadowColor = "#ffd84a"; ctx.shadowBlur = reduceMotion ? 5 : 5 + 3 * Math.sin(t * 2 + cx);
+      ctx.fillStyle = "#ffe26a"; ctx.beginPath();
+      for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 1.4 : 3.2; ctx.lineTo(cx + Math.cos(a) * r, bot - h - 1.5 + Math.sin(a) * r); }
+      ctx.closePath(); ctx.fill(); ctx.restore();
+    }
+    // 겨울 (dc#182): 지붕·땅에 쌓인 눈 (위가 둥글둥글한 하얀 띠)
+    function snowCap(x0, x1, y, th) {
+      ctx.fillStyle = "#eef5ff"; ctx.beginPath(); ctx.moveTo(x0, y + th);
+      for (let x = x0; x <= x1; x += 3) ctx.lineTo(x, y - th * 0.35 * (1 + Math.sin(x * 0.9)));
+      ctx.lineTo(x1, y + th); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "rgba(170, 200, 235, 0.55)"; ctx.fillRect(x0, y + th - 1, x1 - x0, 1);
+    }
     // 던전 입구 (dc#142): 양쪽 탑(뾰족 지붕·깃발), 가운데 망루와 빛나는 문장, 늘어진 깃발, 화살 구멍, 큰 화로
     function grandGate(x0, x1, top, bot, w, t, wall, mortar, hw) {
       const sway = (k) => (reduceMotion ? 0 : Math.sin(t * 1.8 + k) * 1.5);
@@ -8182,7 +8249,7 @@
       }
     }
     function building(b, t) {
-      const x0 = b.x0 * TILE, x1 = (b.x1 + 1) * TILE, top = (G - b.h) * TILE, bot = G * TILE, w = x1 - x0, hw = Events.theme() === "halloween";
+      const x0 = b.x0 * TILE, x1 = (b.x1 + 1) * TILE, top = (G - b.h) * TILE, bot = G * TILE, w = x1 - x0, hw = Events.theme() === "halloween", wt = Events.theme() === "winter";
       const hell = b.id === "hell", gate = b.id === "gate";
       const [wall, mortar] = hell ? ["#4a0f0a", "#ff6a2a"] : gate ? ["#4a3a2a", "#2e241a"] : BUILDING_COLORS[b.id] || ["#2a3040", "#1c2030"];
       ctx.fillStyle = wall; ctx.fillRect(x0, top, w, bot - top);
@@ -8201,7 +8268,15 @@
         ctx.beginPath(); ctx.moveTo(x0 - 5, top + 1); ctx.lineTo(x0 + w / 2, top - TILE * 0.9); ctx.lineTo(x1 + 5, top + 1); ctx.closePath(); ctx.fill();
         ctx.fillStyle = "rgba(255,255,255,0.08)"; ctx.fillRect(x0 - 5, top - 1, w + 10, 2);
         if (hw) cobweb(x0, top + 1, 1);
+        if (wt) {   // 겨울 (dc#182): 지붕 위에 눈이 쌓임 (지붕 모양을 따라 두껍게)
+          ctx.fillStyle = "#eef5ff"; ctx.beginPath();
+          ctx.moveTo(x0 - 6, top + 2); ctx.lineTo(x0 + w / 2, top - TILE * 0.9 - 2.5); ctx.lineTo(x1 + 6, top + 2);
+          ctx.lineTo(x1 + 2, top + 3.5); ctx.lineTo(x0 + w / 2, top - TILE * 0.9 + 2.5); ctx.lineTo(x0 - 2, top + 3.5); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = "rgba(220, 238, 255, 0.9)";   // 처마의 고드름
+          for (let x = x0 - 2; x < x1 + 2; x += 5) { const l = 2 + (Math.abs(Math.sin(x * 1.7)) * 4); ctx.beginPath(); ctx.moveTo(x, top + 3); ctx.lineTo(x + 2, top + 3); ctx.lineTo(x + 1, top + 3 + l); ctx.closePath(); ctx.fill(); }
+        }
       }
+      if (wt && (gate || hell)) snowCap(x0, x1, top, 2.5);
       // 불 켜진 창 (문 자리는 피해서 윗줄에)
       if (!hell && !gate && b.h >= 4) for (let x = b.x0 + 1; x < b.x1; x += 2) {
         if (TW.doors.some(d => Math.abs(d.x - (x + 0.5)) < 0.8)) continue;
@@ -8332,9 +8407,11 @@
       camX = cx;
       // 하늘: 밤하늘 → 지평선 쪽 보라, 별, 달, 먼 산 (천천히 따라옴)
       // 할로윈 (dc#130): 보랏빛 → 지평선 주황 하늘, 크고 둥근 주황 보름달, 날아다니는 박쥐, 짙은 보라 산
-      const hw = Events.theme() === "halloween";
+      // 겨울 (dc#182): 맑은 남색 → 지평선 청록 하늘, 눈 덮인 산, 길가의 크리스마스트리·땅에 쌓인 눈 (내리는 눈은 Snow가 화면 위에)
+      const hw = Events.theme() === "halloween", wt = Events.theme() === "winter";
       const sky = ctx.createLinearGradient(0, 0, 0, VIEW_H);
       if (hw) { sky.addColorStop(0, "#14081f"); sky.addColorStop(0.5, "#381445"); sky.addColorStop(1, "#7a3018"); }
+      else if (wt) { sky.addColorStop(0, "#061430"); sky.addColorStop(0.55, "#143a63"); sky.addColorStop(1, "#2f6d86"); }
       else { sky.addColorStop(0, "#0a0f24"); sky.addColorStop(0.6, "#1b1838"); sky.addColorStop(1, "#2a1d3a"); }
       ctx.fillStyle = sky; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
       for (const s of STARS) { const a = 0.45 + 0.35 * Math.sin(t * 1.5 + s.p); ctx.fillStyle = `rgba(255, 255, 255, ${a})`; ctx.fillRect(((s.x * VIEW_W * 2 - cx * 4) % VIEW_W + VIEW_W) % VIEW_W, s.y * VIEW_H, s.r, s.r); }
@@ -8350,10 +8427,17 @@
         ctx.fillStyle = "#f4efd2"; ctx.beginPath(); ctx.arc(VIEW_W * 0.82 - cx * 2, VIEW_H * 0.14, 14, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = "#1b1838"; ctx.beginPath(); ctx.arc(VIEW_W * 0.82 - cx * 2 + 6, VIEW_H * 0.14 - 4, 12, 0, Math.PI * 2); ctx.fill();
       }
-      ctx.fillStyle = hw ? "#1f0d29" : "#151329";
+      ctx.fillStyle = hw ? "#1f0d29" : wt ? "#1d3656" : "#151329";
+      const ridge = (x) => { const wx = x / VIEW_W * 8 + cx * 0.25; return VIEW_H * (0.52 + 0.08 * Math.sin(wx * 1.3) + 0.05 * Math.sin(wx * 3.1)); };
       ctx.beginPath(); ctx.moveTo(0, VIEW_H);
-      for (let i = 0; i <= 40; i++) { const x = i * VIEW_W / 40, wx = x / VIEW_W * 8 + cx * 0.25; ctx.lineTo(x, VIEW_H * (0.52 + 0.08 * Math.sin(wx * 1.3) + 0.05 * Math.sin(wx * 3.1))); }
+      for (let i = 0; i <= 40; i++) { const x = i * VIEW_W / 40; ctx.lineTo(x, ridge(x)); }
       ctx.lineTo(VIEW_W, VIEW_H); ctx.closePath(); ctx.fill();
+      if (wt) {   // 산꼭대기의 눈: 능선을 따라 하얀 띠 (높은 곳일수록 두껍게)
+        ctx.fillStyle = "rgba(225, 238, 255, 0.75)"; ctx.beginPath();
+        for (let i = 0; i <= 40; i++) { const x = i * VIEW_W / 40; ctx.lineTo(x, ridge(x)); }
+        for (let i = 40; i >= 0; i--) { const x = i * VIEW_W / 40, y = ridge(x); ctx.lineTo(x, y + Math.max(1, (VIEW_H * 0.6 - y) * 0.35)); }
+        ctx.closePath(); ctx.fill();
+      }
       // 세상 (2배)
       const z = PX * ZT;
       ctx.setTransform(z, 0, 0, z, -cx * TILE * z, -cy * TILE * z);
@@ -8372,6 +8456,8 @@
       }
       // 할로윈: 문을 피해 길가에 잭오랜턴 몇 개 더
       if (hw) for (const jx of [4.2, 10.6, 21.3, 41.4, 47.6, 54.2, 60.8]) if (jx >= x0 - 1 && jx <= x1 + 1 && !TW.doors.some(d => shown(d) && Math.abs(d.x - jx) < 0.9)) jack(jx * TILE, t);
+      // 겨울 (dc#182): 같은 자리에 크리스마스트리
+      if (wt) for (const jx of [4.2, 10.6, 21.3, 41.4, 47.6, 54.2, 60.8]) if (jx >= x0 - 1 && jx <= x1 + 1 && !TW.doors.some(d => shown(d) && Math.abs(d.x - jx) < 0.9)) xmasTree(jx * TILE, t);
       for (const d of TW.doors) if (shown(d) && d.x >= x0 - 1 && d.x <= x1 + 1) doorArt(d, t);
       // 땅·옆 벽
       for (let y = 0; y < map.h; y++) for (let x = x0; x <= x1; x++) {
@@ -8380,6 +8466,7 @@
         if (y === G && x > 0 && x < map.w - 1) { if (!(art && Sprites.draw("tower_tile", px, py))) { ctx.fillStyle = "#565d70"; ctx.fillRect(px, py, TILE, TILE); ctx.fillStyle = "#a8b0c6"; ctx.fillRect(px, py, TILE, 2); } }
         else if (!(art && Sprites.draw(`wall_normal_${tileVar(x, y)}`, px, py))) { ctx.fillStyle = "#3a3f52"; ctx.fillRect(px, py, TILE, TILE); }
       }
+      if (wt) snowCap(Math.max(1, x0) * TILE, Math.min(map.w - 1, x1 + 1) * TILE, G * TILE, 2.2);   // 겨울 (dc#182): 길에 쌓인 눈
       // 사람들: 다른 사람 → 나 (내가 맨 위). 이름 글자가 겹치면 위 줄로 (왼쪽부터 차례로 빈 줄에)
       const me = Lobby.me(), myFloor = presenceFloor(resumeFloor(), inNM());
       const crowd = Lobby.people().map(p => ({ p, x: Math.max(1, Math.min(62, p.x)) + 0.5, name: who(p.name), floor: p.portal, badge: p.staff || p.crown }));

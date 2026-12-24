@@ -249,6 +249,9 @@ async function nmShot(mon) {
 
 // ---- 장면: 이름, 설명(그림 아래 글), 찍기 ----
 const g40 = gear(40), g90 = gear(90, "golden", "blognm"), g150 = gear(150, "golden", "bloghell");
+// 겨울 이벤트 (dc#182) 서버 응답: 12/24, 산타 모자·지팡이 사탕을 가진 사용자 (o로 덮어씀)
+const winterEv = (o = {}) => (d) => ({ ...d, day: "2026-12-24", skins: ["santa_hat", "candy_cane"], balance: 1, earned: 13, ...o,
+  event: { id: "winter-2026", theme: "winter", start: "2026-12-21", end: "2027-01-03", exchangeUntil: "2027-01-10", open: true, today: 1, skins: ["santa_hat", "candy_cane"] } });
 const SCENES = [
   ["dungeon", "던전 탐험 화면", async () => explored({ seed: { rl_save: save(6, "blog-d6", { hp: 160, mh: 210, a: 24, g: 340, l: 9 }), "rl_inv:g:DEV": inv(g40.slice(0, 3)) } })],
   ["inventory", "인벤토리와 장비", async () => { const o = await open({ seed: { rl_save: save(30, "blog-inv"), "rl_inv:g:DEV": inv(g40, gear(30, "drop", "blogbag").slice(0, 6)) } }); await press(o.page, ["i"]); await sleep(400); await o.page.locator(".slot, .equip-slot, [data-slot]").first().click().catch(() => {}); return o; }],
@@ -365,6 +368,20 @@ const SCENES = [
     [{ ...M.makeMonster(M.MONSTERS.find(m => m.id === "skeleton"), "normal", 12), hp: 1e6, maxHp: 1e6, atk: 1, at: 2 }, { ...M.makeMonster(M.MONSTERS.find(m => m.id === "orc"), "elite", 12), hp: 1e6, maxHp: 1e6, atk: 1, at: 4 }], { wait: 300 })],
   ["halloween-shop", "상점의 할로윈 이벤트 칸: 매일 무료 호박 사탕, 6개로 스킨, 남은 사탕은 캐시로", async () => {
     const o = await open({ file: "shop.html#event", api: true, loggedIn: true }); await o.page.locator("#event-cards .card").nth(3).waitFor({ timeout: 8000 }).catch(() => {}); return { ...o, shot: "#event-sec" }; }],
+  // 겨울 이벤트 (dc#182): 눈 내리는 마을(크리스마스트리·눈 덮인 지붕), 산타 모자·지팡이 사탕, 겨울 로고, 상점의 겨울 칸, 3D 지팡이 사탕
+  ["winter-lobby", "겨울 마을: 눈이 내리고 지붕과 산에 눈이 쌓였어요. 길가의 크리스마스트리, 산타 모자와 지팡이 사탕을 든 모습", async () => {
+    const o = await open({ file: "?event=winter", scene: "lobby", api: true, dsf: 1.6, evPatch: winterEv(), seed: { rl_save: save(30, "blog-winter"), "rl_inv:g:DEV": inv(g40), rl_skin_wear: JSON.stringify({ head: "santa_hat", weapon: "candy_cane" }) },
+      others: [["게스트 #3fa2c1", 24, ["santa_hat"]], ["게스트 #9b07de", 33, ["santa_hat", "candy_cane"]]] });
+    await o.page.waitForFunction(() => !document.getElementById("event-banner").hidden, null, { timeout: 5000 }).catch(() => {}); await sleep(1500);
+    return { ...o, shot: "#stage" }; }],
+  ["winter-logo", "겨울 기간의 게임 로고: 글자 위에 쌓인 눈과 고드름, D 위 산타 모자, 눈사람과 선물 상자", async () => {
+    const o = await open({ file: "?event=winter", scene: "lobby", dsf: 2, seed: { rl_save: save(30, "blog-wlogo") } });
+    await o.page.waitForFunction(() => { const i = document.querySelector("h1.logo img"); return /logo-winter/.test(i.src) && i.complete && i.naturalWidth; }, null, { timeout: 5000 }).catch(() => {});
+    return { ...o, shot: "h1.logo" }; }],
+  ["winter-shop", "상점의 겨울 이벤트 칸: 매일 무료 눈꽃 결정, 6개로 산타 모자·지팡이 사탕, 남은 것은 캐시로", async () => {
+    const o = await open({ file: "shop.html#event", api: true, loggedIn: true, evPatch: winterEv({ skins: [], balance: 4, earned: 4 }) }); await o.page.locator("#event-cards .card").nth(3).waitFor({ timeout: 8000 }).catch(() => {}); return { ...o, shot: "#event-sec" }; }],
+  ["winter-3d", "3D 던전에서 손에 든 지팡이 사탕", async () => view3d({ file: "?event=winter", api: true, evPatch: winterEv(), seed: { rl_save: save(12, "blog-w3d", { hp: 2000, mh: 2000, a: 120 }), "rl_inv:g:DEV": inv(g40.filter(it => it.slot !== "offhand")), rl_skin_wear: JSON.stringify({ weapon: "candy_cane" }) } },
+    [{ ...M.makeMonster(M.MONSTERS.find(m => m.id === "skeleton"), "normal", 12), hp: 1e6, maxHp: 1e6, atk: 1, at: 2 }], { wait: 300 })],
   ["shop", "캐시와 스킬 스킨 상점", async () => open({ file: "shop.html", api: true, loggedIn: true })],
   ["lang-en", "영어로 바뀐 로비", async () => open({ scene: "lobby", lang: "en", seed: { rl_save: save(40, "blog-en"), "rl_inv:g:DEV": inv(g40) } })],
   ["lang-ja", "일본어로 바뀐 인벤토리", async () => { const o = await open({ lang: "ja", seed: { rl_save: save(30, "blog-ja"), "rl_inv:g:DEV": inv(g40) } }); await press(o.page, ["i"]); return o; }],

@@ -24,12 +24,15 @@ const EVENT_MAX_CASH = 1000;
 const EVENT_THEMES = [
     'halloween' => ['skins' => ['pumpkin_head', 'reaper_scythe'],
         'coin' => ['ko' => '호박 사탕', 'en' => 'Pumpkin Candy', 'ja' => 'かぼちゃキャンディ']],
+    'winter' => ['skins' => ['santa_hat', 'candy_cane'],   // dc#182
+        'coin' => ['ko' => '눈꽃 결정', 'en' => 'Snowflake', 'ja' => '雪の結晶']],
 ];
 const EVENTS = [
     ['id' => 'halloween-2026', 'theme' => 'halloween', 'ready' => true, 'start' => '2026-10-31', 'end' => '2026-11-13', 'days' => ['2026-11-11' => 1],
         'name' => ['ko' => '할로윈', 'en' => 'Halloween', 'ja' => 'ハロウィン']],
     ['id' => 'exam-2026', 'theme' => null, 'ready' => false, 'start' => '2026-11-19', 'end' => '2026-12-02', 'days' => []],
-    ['id' => 'winter-2026', 'theme' => null, 'ready' => false, 'start' => '2026-12-21', 'end' => '2027-01-03', 'days' => []],
+    ['id' => 'winter-2026', 'theme' => 'winter', 'ready' => true, 'start' => '2026-12-21', 'end' => '2027-01-03', 'days' => ['2026-12-25' => 1, '2027-01-01' => 1],
+        'name' => ['ko' => '겨울 (크리스마스·새해)', 'en' => 'Winter (Christmas & New Year)', 'ja' => '冬 (クリスマス・お正月)']],
     ['id' => 'seollal-2027', 'theme' => null, 'ready' => false, 'start' => '2027-02-01', 'end' => '2027-02-14', 'days' => ['2027-02-14' => 1]],
     ['id' => 'whiteday-2027', 'theme' => null, 'ready' => false, 'start' => '2027-03-08', 'end' => '2027-03-21', 'days' => []],
     ['id' => 'golden-2027', 'theme' => null, 'ready' => false, 'start' => '2027-04-25', 'end' => '2027-05-08', 'days' => []],

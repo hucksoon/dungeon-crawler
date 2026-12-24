@@ -22,6 +22,8 @@ const PET_MONSTERS = ['rat', 'bat', 'kobold', 'goblin', 'skeleton', 'zombie', 'o
     'goblin_king', 'ogre_chief', 'lich_lord', 'bulgasari', 'gumiho', 'imugi', 'jeoseung', 'yeomra'];
 // 이벤트 모습을 그릴 수 없는 몬스터 (그림 모음에 할로윈 모자 그림이 없음: 이미 관·갓을 씀)
 const PET_NO_SKIN = ['halloween' => ['goblin_king', 'jeoseung', 'yeomra']];
+// 몬스터 모습이 따로 있는 이벤트 테마만 이벤트 펫이 있음 (monsters.js PETS.skins와 같게). 겨울(dc#182)은 몬스터 모습이 그대로라 없음
+const PET_SKIN_THEMES = ['halloween'];
 
 function pets_tables(PDO $pdo): void {
     $pdo->exec('CREATE TABLE IF NOT EXISTS pets (
@@ -68,7 +70,7 @@ function pet_parse($k): ?array {
     if (!in_array($m[1], PET_MONSTERS, true)) return null;
     $skin = $m[2] ?? '';
     if ($skin === '') return [$m[1], null];
-    if (!isset(EVENT_THEMES[$skin]) || in_array($m[1], PET_NO_SKIN[$skin] ?? [], true)) return null;
+    if (!isset(EVENT_THEMES[$skin]) || !in_array($skin, PET_SKIN_THEMES, true) || in_array($m[1], PET_NO_SKIN[$skin] ?? [], true)) return null;
     return [$m[1], $skin];
 }
 // 떨어뜨린 종류에서 나올 수 있는 등급 (이벤트 모습이면 한 단계 위)
