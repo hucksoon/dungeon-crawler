@@ -51,9 +51,9 @@ location ~ ^/ranking/(config\.php|config\.sample\.php|README\.md|data/) { deny a
 | `POST api.php?r=entry` `{ adTicket? }` | 1층 문으로 새로 시작 (하루 무료 5회, 그 뒤엔 광고 티켓) |
 | `POST api.php?r=ad_start` `{ kind }` | 광고 보기 전에 티켓 받기 (entry / revive / fee / bonus) |
 | `POST api.php?r=revive_ad` `{ adTicket }` | 광고 보고 부활 |
-| `GET api.php?r=bonus_status` | 무료 선물(dc#105, `bonus.php`): 지금 받을 수 있는지, 다음 시각, 아직 안 고른 선물 |
-| `POST api.php?r=bonus_open` `{ adTicket }` | 광고를 보고 선물 3개 만들기 (3시간마다). 서버에 기록된 진행에 맞춰 일반·악몽의·지옥의 세트, 헬은 만난 네임드 보스의 유니크도 |
-| `POST api.php?r=bonus_pick` `{ id, pick }` | 3개 중 하나 고르기 (한 번만). 고른 시드만 아이템으로 인정. 로그인 사용자는 10% 확률로 캐시 1~3개가 우편함으로 |
+| `GET api.php?r=bonus_status` | 무료 선물(dc#105 → dc#183 펫, `bonus.php`): 지금 받을 수 있는지, 다음 시각, 아직 안 고른 선물 |
+| `POST api.php?r=bonus_open` `{ adTicket, have }` | 광고를 보고 아직 없는 펫 3마리 만들기 (3시간마다). 한 칸은 보스·네임드, 두 칸은 보통 몬스터, 등급은 그 몬스터의 펫 등급표. `have`는 게스트가 기기에 가진 펫 (겹치지 않게). 모두 모았으면 409 `pets_complete` |
+| `POST api.php?r=bonus_pick` `{ id, pick }` | 3마리 중 하나 고르기 (한 번만). 로그인 사용자는 계정 펫 목록(`pets`)에 바로 넣고 목록을 돌려줌, 게스트는 펫만 (기기에 두었다가 로그인하면 `pet_claim`). 그사이 던전에서 얻은 펫이면 409 `have`. 로그인 사용자는 10% 확률로 캐시 1~3개가 우편함으로 |
 | `GET api.php?r=event_status` | 이벤트(dc#130, `event.php`): 지금 이벤트, 오늘 받았는지, 가진 재화·스킨 (게스트는 이벤트 정보만) |
 | `POST api.php?r=event_claim` | 오늘의 무료 이벤트 재화 받기 (dc#131): 상점이 Xsolla 무료 아이템 `event_coin`(1인당 하루 1개, 매일 한국 시간 오전 10시 초기화)을 주문하면, 서버가 사용자 인벤토리에서 꺼내(소모) 재화로 (기념일은 2개). 이벤트 기간에만 (로그인) |
 | `POST api.php?r=event_skin` `{ skin }` | 재화 6개 → 스킨 (계정에 영구, 한 번만). 이벤트 끝나고 7일까지 (로그인) |
@@ -150,7 +150,10 @@ sudo -u www-data php admin.php geo 8.8.8.8   # 확인: DB 종류·만든 날짜�
 - 하루는 **한국 시간 자정**에 바뀌어요. 개발자 계정은 입장 제한이 없어요
 - 광고를 끝까지 봤다는 신호는 브라우저에서 와서 서버가 확인할 수 없어요. 그래서 광고를 시작할 때 티켓을 주고, `ad_min_seconds`(기본 5초)가 지나야 쓸 수 있게 하고, 티켓은 한 번만·그날만 쓰고, 종류마다 하루 상한을 둬요
 - 기록: `daily_entries`(사람별 하루 무료 입장 수), `ad_tickets`(광고 티켓). 3일 지난 티켓은 지워요
-- 광고 종류는 게임의 `ads-config.js`. 지금은 테스트 광고(5초 안내 화면, 수익 없음). 구글 AdSense **H5 게임 광고(보상형)** 승인을 받으면 거기에 게시자 ID를 넣어요
+- 광고 종류는 게임의 `ads-config.js`: 구글 AdSense **H5 게임 광고(보상형, Ad Placement API)**, 승인 받음 (게시자 ID는 `ads.txt`와 같음)
+  - 구글이 "보여 줄 광고가 없어요"라고 답하면(notReady 등) 5초 안내 화면으로 대신하고 보상은 그대로
+  - 광고 차단으로 보이면(광고 스크립트를 못 불러옴 · 6초 동안 구글이 아무 답도 없음) 안내 화면 없이 **보상 없음** (dc#183)
+  - 주소 끝에 `?adtest=1`을 붙이면 구글 테스트 광고 (수익 없음)
 
 ## 계정 저장 (가방·진행 상황)
 

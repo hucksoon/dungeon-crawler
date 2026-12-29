@@ -1,25 +1,23 @@
 <?php
-// 무료 선물 (dc#105): BONUS_HOURS시간마다 광고를 보면 세트·유니크 3개를 보여 주고, 그중 하나를 골라 받음. api.php가 불러서 씀.
+// 무료 선물 (dc#105 → dc#183 펫): BONUS_HOURS시간마다 광고를 보면 아직 없는 펫 3마리를 보여 주고, 그중 하나를 골라 받음. api.php가 불러서 씀.
 //
-//   GET  api.php?r=bonus_status              지금 받을 수 있는지(ready), 다음 시각(nextAt), 아직 안 고른 선물(pending)
-//   POST api.php?r=bonus_open  { adTicket }  광고 티켓(ads.php, kind bonus)으로 선물 3개를 만듦. BONUS_HOURS시간마다 한 번
-//   POST api.php?r=bonus_pick  { id, pick }  3개 중 하나 고르기 (한 번만). 로그인 사용자는 BONUS_CASH_CHANCE 확률로 캐시 1~3개가 우편함으로
+//   GET  api.php?r=bonus_status                     지금 받을 수 있는지(ready), 다음 시각(nextAt), 아직 안 고른 선물(pending)
+//   POST api.php?r=bonus_open  { adTicket, have }   광고 티켓(ads.php, kind bonus)으로 펫 3마리를 만듦. BONUS_HOURS시간마다 한 번
+//                                                   have: 게스트가 이 기기에 가진 펫 이름표 (게스트 펫은 서버에 없어서 겹치지 않게). 로그인 사용자는 서버 목록도 뺌
+//   POST api.php?r=bonus_pick  { id, pick }         3마리 중 하나 고르기 (한 번만). 로그인 사용자는 펫 목록(pets)에 바로 넣고 목록을 돌려줌,
+//                                                   게스트는 고른 펫만 돌려줌 (그 기기에 두었다가 로그인하면 pet_claim으로 올림). 로그인 사용자는 BONUS_CASH_CHANCE 확률로 캐시 1~3개가 우편함으로
 //
-// 선물의 수준은 서버에 기록된 진행(랭킹 표의 최고 층)으로 정함 (게임이 보내는 값은 믿지 않음)
-//   나이트메어 완료 → 헬: 지옥의 세트, 헬에서 만난 네임드 보스(10·20…층)의 유니크도 섞임
-//   일반 던전 완료 → 나이트메어: 악몽의 세트
-//   그 전 → 일반 던전 세트
-//   레벨은 그 던전 최고 층에서 떨어지는 아이템과 같음 (유니크는 그 보스 층)
-// 시드: bonus|선물 번호|e·n·j층|s칸_순번 (세트, 보스 등급표에서 세트가 나온 순번) · bonus|선물 번호|j보스 층|u·a순번 (유니크)
-//   items.js·rules.php의 규칙 그대로 만든 아이템이고, 고른 시드만 bonus_items에 기록 → 그 시드만 아이템으로 인정 (seed_origin_ok)
+// 펫 고르기 규칙은 monsters.js giftPets와 같음: 한 칸은 보스·네임드, 두 칸은 보통 몬스터, 등급은 그 몬스터를 쓰러뜨렸을 때의 등급표
+//   펫마다 떨어뜨린 종류(src)를 같이 기록해서 pet_claim의 확인(나올 수 있는 등급)과 맞음
+// 정식 v2 전(dc#105~)에는 세트·유니크 장비 3개였음. 새 판마다 장비를 비우게 되면서(dc#165) 펫으로 바꿈 (dc#183)
+//   예전에 고른 장비의 시드는 bonus_items에 남아 있어 그대로 인정 (seed_origin_ok). 아직 안 고른 예전 장비 선물은 펫 선물로 바꿔 줌
 // 개발자 계정(운영자 기기)은 시간 제한 없이 시험할 수 있음 (광고는 그대로 봐야 함)
 
 const BONUS_HOURS = 3;
 const BONUS_CASH_CHANCE = 0.1;
 const BONUS_CASH = [1, 3];
-const BONUS_REV = 8;          // 선물을 만드는 규칙 개정 (items.js RULES_REV)
-const BONUS_UNIQUE_SHARE = 0.5;   // 헬 선물 한 칸이 유니크일 확률 (만난 네임드 보스가 있을 때)
-const R_BONUS_SEED = '/^bonus\|([0-9a-f]{16})\|([enj])(\d{1,2})\|(s[0-2]_\d{1,4}|[ua]\d{1,4})$/';
+const BONUS_PETS = 3, BONUS_PETS_BIG = 1;   // 펫 3마리 중 보스·네임드 칸 (monsters.js GIFT_PETS)
+const R_BONUS_SEED = '/^bonus\|([0-9a-f]{16})\|([enj])(\d{1,2})\|(s[0-2]_\d{1,4}|[ua]\d{1,4})$/';   // 예전 장비 선물의 시드
 
 function bonus_tables(PDO $pdo): void {
     $pdo->exec('CREATE TABLE IF NOT EXISTS bonus_offers (
@@ -49,42 +47,29 @@ function bonus_seed_ok(string $seed, string $src, int $lvl, int $rev): bool {
     return (int)q_val('SELECT COUNT(*) FROM bonus_items WHERE seed = ? AND src = ? AND lvl = ? AND rev = ?', [$seed, $src, $lvl, $rev]) > 0;
 }
 
-// 서버에 기록된 진행 → 선물 수준
-function bonus_tier(string $key): array {
-    $best = function (string $t) use ($key) { return (int)(q_val("SELECT best_stage FROM {$t} WHERE pkey = ?", [$key]) ?: 0); };
-    $normal = $best('players_v4'); $nm = $best('players_nm'); $hell = $best('players_hell');
-    if ($nm > NM_FLOORS) { $n = max(1, min(HELL_FLOORS, $hell)); return ['tier' => 'hell', 'z' => 'j', 'n' => $n, 'lvl' => HELL_ITEM_BASE + $n]; }
-    if ($normal > MAX_FLOOR) { $n = max(1, min(NM_FLOORS, $nm)); return ['tier' => 'nightmare', 'z' => 'n', 'n' => $n, 'lvl' => NM_ITEM_BASE + $n]; }
-    $n = max(1, min(MAX_FLOOR, $normal));
-    return ['tier' => 'normal', 'z' => 'e', 'n' => $n, 'lvl' => r_eff($n)];
-}
-
-function bonus_ref(array $item): array {
-    return ['seed' => $item['seed'], 'src' => $item['src'], 'lvl' => $item['lvl'], 'v' => 4, 'enh' => 0, 'r' => BONUS_REV, 'id' => $item['id']];
-}
-
-// 선물 3개: 서로 다른 부위의 세트 (헬은 만난 네임드 보스의 유니크가 반쯤 섞임, 같은 유니크는 한 번만)
-function bonus_make(string $id, array $t): array {
-    $out = []; $slots = []; $uqs = [];
-    $named = $t['tier'] === 'hell' ? array_values(array_filter(array_keys(R_UNIQUE['items']), function ($k) use ($t) { return R_UNIQUE['items'][$k]['boss'] <= $t['n']; })) : [];
-    for ($k = 0; $k < 3; $k++) {
-        $left = array_values(array_diff($named, $uqs));
-        if ($left && random_int(0, 999) < BONUS_UNIQUE_SHARE * 1000) {
-            $uq = $left[random_int(0, count($left) - 1)];
-            $U = R_UNIQUE['items'][$uq];
-            for ($i = 0; $i < 2000; $i++) {   // 그 보스의 유니크가 여럿이면 원하는 것이 나오는 순번을 찾음
-                $seed = "bonus|{$id}|j{$U['boss']}|" . (empty($U['acc']) ? 'u' : 'a') . $i;
-                $it = r_generate(4, $seed, 'unique', HELL_ITEM_BASE + $U['boss'], BONUS_REV);
-                if ($it['uq'] === $uq) { $out[] = $it; $uqs[] = $uq; continue 2; }
-            }
-        }
-        for ($i = 0; $i < 5000; $i++) {   // 보스 등급표에서 세트가 나온 순번 (세트 4% → 평균 25번), 앞의 선물과 다른 부위
-            $it = r_generate(4, "bonus|{$id}|{$t['z']}{$t['n']}|s{$k}_{$i}", 'boss', $t['lvl'], BONUS_REV);
-            if ($it['rarity'] === 'set' && (!in_array($it['slot'], $slots, true) || $i > 3000)) { $out[] = $it; $slots[] = $it['slot']; break; }
-        }
+// 아직 없는 펫 중 3마리 (monsters.js giftPets와 같은 규칙). 모두 모았으면 빈 목록
+function bonus_pets(array $have): array {
+    $own = array_flip($have);
+    $big = []; $small = [];
+    foreach (PET_MONSTERS as $id) { if (isset($own[$id])) continue; if (pet_src_of($id) === 'elite') $small[] = $id; else $big[] = $id; }
+    $out = [];
+    for ($k = 0; $k < BONUS_PETS; $k++) {
+        $wantBig = $k < BONUS_PETS_BIG;
+        if ($wantBig ? !$big : !$small) $wantBig = !$wantBig;
+        if ($wantBig ? !$big : !$small) break;
+        if ($wantBig) { $i = random_int(0, count($big) - 1); $id = $big[$i]; array_splice($big, $i, 1); }
+        else { $i = random_int(0, count($small) - 1); $id = $small[$i]; array_splice($small, $i, 1); }
+        $src = pet_src_of($id);
+        $out[] = ['key' => $id, 'g' => pet_roll_grade($src), 'src' => $src];
     }
-    if (count($out) !== 3) throw new HttpError(500, 'bonus_failed');
     return $out;
+}
+// 겹치지 않게 뺄 펫: 로그인 사용자는 서버 목록, 그리고 게임이 알려 준 이 기기의 펫 (이상한 이름표는 버림)
+function bonus_have(array $who, $sent): array {
+    $have = [];
+    if (is_array($sent)) foreach (array_slice($sent, 0, 200) as $k) if (pet_parse($k)) $have[] = $k;
+    if ($who['kind'] === 'user') foreach (array_keys((array)pets_of($who['key'])['have']) as $k) $have[] = $k;
+    return array_values(array_unique($have));
 }
 
 function bonus_last(string $key): ?array {
@@ -92,7 +77,7 @@ function bonus_last(string $key): ?array {
     return $r ?: null;
 }
 function bonus_out(array $o): array {
-    return ['id' => $o['id'], 'tier' => $o['tier'], 'offers' => json_decode($o['offers'], true), 'createdAt' => (int)$o['created_at']];
+    return ['id' => $o['id'], 'offers' => json_decode($o['offers'], true), 'createdAt' => (int)$o['created_at']];
 }
 
 function bonus_status_for(array $who): array {
@@ -100,9 +85,22 @@ function bonus_status_for(array $who): array {
     $now = now_ms();
     $next = $last ? (int)$last['created_at'] + BONUS_HOURS * 3600000 : 0;
     $pending = $last && $last['picked'] === null ? bonus_out($last) : null;
+    // 아직 안 고른 예전 장비 선물 (dc#183 전에 광고를 봄) → 같은 선물 번호로 펫 선물로 바꿔 줌 (광고를 다시 보지 않아도 됨)
+    //   로그인 사용자가 선물을 연 뒤 던전에서 그 펫들을 모두 얻었어도 새로 만들어 줌 (고를 것이 없어 막히지 않게)
+    $owned = function () use ($who, $pending) {
+        if ($who['kind'] !== 'user') return false;
+        $have = (array)pets_of($who['key'])['have'];
+        foreach ($pending['offers'] as $p) if (!isset($p['key']) || !isset($have[$p['key']])) return false;
+        return true;
+    };
+    if ($pending && (isset($pending['offers'][0]['seed']) || $owned())) {
+        $pets = bonus_pets(bonus_have($who, null));
+        db()->prepare('UPDATE bonus_offers SET tier = ?, offers = ? WHERE id = ? AND picked IS NULL')->execute(['pet', json_encode($pets), $pending['id']]);
+        $pending['offers'] = $pets;
+    }
     return [
         'hours' => BONUS_HOURS, 'ready' => !$pending && ($now >= $next || !empty($who['unlimited'])), 'nextAt' => $pending ? null : max($now, $next),
-        'pending' => $pending, 'tier' => bonus_tier($who['key'])['tier'],
+        'pending' => $pending,
         // 캐시는 Xsolla 계정에 들어가서 로그인 사용자만
         'cash' => $who['kind'] === 'user' ? ['chance' => BONUS_CASH_CHANCE, 'min' => BONUS_CASH[0], 'max' => BONUS_CASH[1]] : null,
     ];
@@ -111,16 +109,16 @@ function bonus_status(): array { return bonus_status_for(identify()); }
 
 function bonus_open(): array {
     $who = identify();
-    $body = read_body(256);
+    $body = read_body(8192);
     $st = bonus_status_for($who);
     if ($st['pending']) return array_merge($st, ['ok' => true]);   // 아직 안 고른 선물이 있으면 그대로 (광고 티켓은 쓰지 않음)
     if (!$st['ready']) throw new HttpError(429, 'bonus_wait');
     $t = check_ticket($who, $body['adTicket'] ?? null, 'bonus');
-    $tier = bonus_tier($who['key']);
+    $pets = bonus_pets(bonus_have($who, $body['have'] ?? null));
+    if (!$pets) throw new HttpError(409, 'pets_complete');   // 펫을 모두 모음 (게임은 이때 배너를 보여 주지 않음)
     $id = new_id();
-    $items = bonus_make($id, $tier);
     $now = now_ms();
-    tx(function (PDO $pdo) use ($who, $t, $id, $tier, $items, $now) {
+    tx(function (PDO $pdo) use ($who, $t, $id, $pets, $now) {
         use_ticket($t['id']);
         // 같은 시간 안에 두 번 열지 못하게 (동시에 요청해도 하나만)
         if (empty($who['unlimited'])) {
@@ -128,7 +126,7 @@ function bonus_open(): array {
             if ($recent > 0) throw new HttpError(429, 'bonus_wait');
         }
         $pdo->prepare('INSERT INTO bonus_offers (id, pkey, tier, offers, created_at) VALUES (?, ?, ?, ?, ?)')
-            ->execute([$id, $who['key'], $tier['tier'], json_encode(array_map('bonus_ref', $items)), $now]);
+            ->execute([$id, $who['key'], 'pet', json_encode($pets), $now]);
     });
     return array_merge(bonus_status_for($who), ['ok' => true]);
 }
@@ -139,20 +137,24 @@ function bonus_pick(): array {
     $o = q_row('SELECT * FROM bonus_offers WHERE id = ? AND pkey = ?', [(string)($body['id'] ?? ''), $who['key']]);
     if (!$o || $o['picked'] !== null) throw new HttpError(404, 'not_found');
     $pick = $body['pick'] ?? null;
-    $refs = json_decode($o['offers'], true);
-    if (!is_int($pick) || !isset($refs[$pick])) throw new HttpError(400, 'bad_pick');
-    $ref = $refs[$pick];
-    $cash = $who['kind'] === 'user' && random_int(0, 999) < BONUS_CASH_CHANCE * 1000 ? random_int(BONUS_CASH[0], BONUS_CASH[1]) : 0;
+    $pets = json_decode($o['offers'], true);
+    if (!is_int($pick) || !isset($pets[$pick]) || !isset($pets[$pick]['key'])) throw new HttpError(400, 'bad_pick');
+    $pet = $pets[$pick];
+    $user = $who['kind'] === 'user';
+    // 선물을 연 뒤 던전에서 같은 펫을 얻었으면 다른 펫을 골라 달라고 함 (선물은 그대로)
+    if ($user && q_val('SELECT 1 FROM pets WHERE pkey = ? AND pet_key = ?', [$who['key'], $pet['key']])) throw new HttpError(409, 'have');
+    $cash = $user && random_int(0, 999) < BONUS_CASH_CHANCE * 1000 ? random_int(BONUS_CASH[0], BONUS_CASH[1]) : 0;
     $now = now_ms();
-    tx(function (PDO $pdo) use ($who, $o, $pick, $ref, $cash, $now) {
+    tx(function (PDO $pdo) use ($who, $o, $pick, $pet, $cash, $now, $user) {
         $up = $pdo->prepare('UPDATE bonus_offers SET picked = ?, picked_at = ?, cash = ? WHERE id = ? AND picked IS NULL');
         $up->execute([$pick, $now, $cash, $o['id']]);
         if ($up->rowCount() !== 1) throw new HttpError(404, 'not_found');
-        $pdo->prepare('INSERT INTO bonus_items (seed, offer_id, pkey, src, lvl, rev, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-            ->execute([$ref['seed'], $o['id'], $who['key'], $ref['src'], $ref['lvl'], $ref['r'], $now]);
-        set_owner($ref['id'], $who['key'], $now);
+        // 로그인 사용자: 펫 목록에 바로 (하루 한도는 던전에서 얻는 펫에만)
+        if ($user) $pdo->prepare('INSERT INTO pets (pkey, pet_key, grade, src, day, got_at) VALUES (?, ?, ?, ?, ?, ?)')
+            ->execute([$who['key'], $pet['key'], $pet['g'], $pet['src'], today_kst(), $now]);
         if ($cash > 0) add_mail($who['key'], 'gift', ['cash' => $cash, 'note' => '무료 선물 보너스 캐시',
             'notes' => ['en' => 'Free gift bonus cash', 'ja' => '無料ギフトのボーナスキャッシュ']], $now);
     });
-    return array_merge(bonus_status_for($who), ['ok' => true, 'item' => $ref, 'cash' => $cash, 'mail' => $who['kind'] === 'user' ? mail_count($who['key']) : 0]);
+    return array_merge(bonus_status_for($who), ['ok' => true, 'pet' => $pet, 'cash' => $cash, 'mail' => $user ? mail_count($who['key']) : 0],
+        $user ? ['pets' => pets_of($who['key'])] : []);
 }

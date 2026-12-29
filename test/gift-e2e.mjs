@@ -20,7 +20,8 @@ await new Promise(r => mock.listen(8121, "127.0.0.1", r));
 const php = spawn("php", ["-S", "127.0.0.1:8120", "-t", path.join(REPO, "ranking-php")], { env: { ...process.env, RANKING_CONFIG: path.join(DIR, "config.gift-e2e.php"), TEST_JWT_SECRET: "gift-e2e" }, stdio: "ignore" });
 await sleep(700);
 const HOOK = `
-  window.__t = { s: () => ({ scene, bag: Inv.bag().map(i => ({ id: i.id, rarity: i.rarity, seed: i.seed })), x: player.x, y: player.y, ad: Ads.isOpen() }) };
+  window.__t = { s: () => ({ scene, bag: Inv.bag().map(i => ({ id: i.id, rarity: i.rarity, seed: i.seed })), pets: Inv.pets().have, x: player.x, y: player.y, ad: Ads.isOpen() }),
+    allPets: () => { for (const id of RLMonsters.petMonsters()) Inv.addPet(id, "common", "elite"); Gift.render(); } };
   // ---- 시작 ----`;
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/opt/pw-browsers/chromium-1194/chrome-linux/chrome" });
 // 가짜 구글 광고 스크립트 (adsbygoogle.js 대신): window.__h5mode = viewed(끝까지 봄) · dismissed(중간에 닫음) · notReady(광고 없음)
@@ -64,7 +65,9 @@ async function open(storage, { portal = null, scene = "lobby", lang = "", h5 = n
     const res = await fetch(req.url(), { method: req.method(), headers: req.headers(), body: ["GET", "OPTIONS"].includes(req.method()) ? undefined : req.postData() });
     r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) }); });
   await ctx.route(/googlesyndication|login\.xsolla|store\.xsolla/, r => r.abort());
-  if (h5) {
+  // h5 없음: 구글이 "광고 없음"이라고 답하는 가짜 (안내 화면으로 대신, ko-default.cjs) · "blocked": 스크립트를 막음 (광고 차단, dc#183)
+  if (h5 !== "blocked") await ctx.route(/googlesyndication\.com\/pagead\/js\/adsbygoogle\.js/, r => r.fulfill({ contentType: "text/javascript", body: globalThis.RL_H5_NOAD }));
+  if (h5 && h5 !== "blocked") {
     await ctx.route(/googlesyndication\.com\/pagead\/js\/adsbygoogle\.js/, r => { r.fulfill({ contentType: "text/javascript", body: H5_STUB }); });
     await ctx.addInitScript((m) => { window.__h5mode = m; }, h5);
   }
@@ -87,26 +90,29 @@ try {
   await page.screenshot({ path: path.join(SHOTS, "gift-banner.png") });
   await banner(page).click();
   check("click → ad first (test ad window)", await waitFor(() => page.locator("#ad-modal").isVisible(), 4000));
-  check("Google ad script blocked (tests) → reason: couldn't load the ad script", (await page.locator("#ad-why").innerText()).endsWith("· script"), await page.locator("#ad-why").innerText());
+  check("tests' Google stand-in says 'no ad' → stand-in window says why (notReady)", (await page.locator("#ad-why").innerText()).endsWith("· notReady"), await page.locator("#ad-why").innerText());
   await waitFor(() => page.locator("#ad-claim").isEnabled(), 4000); await page.locator("#ad-claim").click();
-  check("after the ad: gift window with 3 set items", await waitFor(() => page.locator("#gift-modal").isVisible(), 6000) && (await page.locator(".gift-card").count()) === 3);
+  check("after the ad: gift window with 3 pets", await waitFor(() => page.locator("#gift-modal").isVisible(), 6000) && (await page.locator(".gift-card").count()) === 3);
   const names = await page.locator(".gift-card b").allInnerTexts();
-  check("cards show item names, slot · level and stats", names.length === 3 && (await page.locator(".gift-card .meta").first().innerText()).includes("레벨") && (await page.locator(".gift-card .lines").first().innerText()).length > 5, names.join(" / "));
+  const metas = await page.locator(".gift-card .meta").allInnerTexts();
+  check("cards show the pet picture, name, grade · source and how far it picks up (dc#183)", names.length === 3 && await page.locator(".gift-card .pix").count() === 3
+    && metas.every(m => m.startsWith("🐾 펫 · ")) && metas.filter(m => /보스|네임드/.test(m)).length === 1 && (await page.locator(".gift-card .lines").first().innerText()).includes("범위"), names.join(" / ") + " | " + metas.join(" / "));
   await page.screenshot({ path: path.join(SHOTS, "gift-modal.png") });
   const before = await st(page);
   await page.keyboard.press("ArrowRight"); await sleep(200);
   check("game keys don't move the player while the window is open", (await st(page)).x === before.x);
   await page.keyboard.press("Escape"); await sleep(200);
-  check("Esc = choose later: window closes, banner now says 'choose'", await page.locator("#gift-modal").isHidden() && (await banner(page).innerText()).includes("선물 고르기"));
+  check("Esc = choose later: window closes, banner now says 'choose'", await page.locator("#gift-modal").isHidden() && (await banner(page).innerText()).includes("펫 고르기"));
   await banner(page).click(); await sleep(400);
   check("banner again → same gifts, no second ad", await page.locator("#gift-modal").isVisible() && await page.locator("#ad-modal").isHidden() && JSON.stringify(await page.locator(".gift-card b").allInnerTexts()) === JSON.stringify(names));
   await page.locator(".gift-card").nth(1).click();
-  check("pick → confirm, then the item goes into the bag", await waitFor(async () => (await st(page)).bag.length === before.bag.length + 1) && dialogs.some(d => d.includes("고를까요")), dialogs.join(" | "));
-  const got = (await st(page)).bag.at(-1);
-  check("the picked one (#2), a server gift seed", got.rarity === "set" && /^bonus\|[0-9a-f]{16}\|e\d+\|s1_\d+$/.test(got.seed) && (await page.locator("#log").innerText()).includes("무료 선물로"), JSON.stringify(got));
+  const petsBefore = Object.keys(before.pets).length;
+  check("pick → confirm, then one more pet (bag of items unchanged)", await waitFor(async () => Object.keys((await st(page)).pets).length === petsBefore + 1) && dialogs.some(d => d.includes("고를까요")) && (await st(page)).bag.length === before.bag.length, dialogs.join(" | "));
+  check("the picked one (#2): log names that pet", (await page.locator("#log").innerText()).includes(`무료 선물로 펫 [`) && (await page.locator("#log").innerText()).includes(names[1]), (await page.locator("#log").innerText()).slice(-300));
   check("window closes and the banner goes away (next in 3 hours)", await page.locator("#gift-modal").isHidden() && await waitFor(async () => !(await banner(page).isVisible())));
   await page.reload(); await page.waitForFunction(() => window.__t); await sleep(800);
   check("after reload: still no banner (server cooldown)", !(await banner(page).isVisible()));
+  check("guest's gift pet stays on this device after reload", Object.keys((await st(page)).pets).length === petsBefore + 1);
   check("no page errors (site)", errors.length === 0, errors.join("; "));
   await ctx.close();
 
@@ -122,12 +128,12 @@ try {
   check("portal: ad not finished → no gift, message", await page.evaluate(() => window.__ads) === 1 && await page.locator("#gift-modal").isHidden() && (await page.locator("#log").innerText()).includes("광고를 끝까지 보지 않아서"));
   await page.evaluate(() => { window.__reward = true; });
   await banner(page).click();
-  check("portal: rewarded ad → 3 gifts", await waitFor(() => page.locator("#gift-modal").isVisible(), 6000) && (await page.locator(".gift-card").count()) === 3);
-  const pb = (await st(page)).bag.length;
+  check("portal: rewarded ad → 3 pets", await waitFor(() => page.locator("#gift-modal").isVisible(), 6000) && (await page.locator(".gift-card").count()) === 3);
+  const pb = Object.keys((await st(page)).pets).length;
   await page.locator(".gift-card").first().click(); await sleep(200);
   check("portal: in-game confirm (no native dialog)", await page.locator("#ask-modal").isVisible());
   await page.locator("#ask-yes").click();
-  check("portal: picked item in the bag, normal-dungeon set at the best floor's level", await waitFor(async () => (await st(page)).bag.length === pb + 1) && (await st(page)).bag.at(-1).rarity === "set" && /\|e8\|s0_/.test((await st(page)).bag.at(-1).seed), JSON.stringify((await st(page)).bag.at(-1)));
+  check("portal: picked pet kept on this device", await waitFor(async () => Object.keys((await st(page)).pets).length === pb + 1), JSON.stringify((await st(page)).pets));
   const L = await page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith("rl_gift:")).map(([, v]) => JSON.parse(v)));
   check("portal: time saved on this device, nothing pending", L.length === 1 && L[0].pending === null && Date.now() - L[0].at < 60000, JSON.stringify(L));
   await page.reload(); await page.waitForFunction(() => window.__t); await sleep(600);
@@ -135,6 +141,8 @@ try {
   await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("rl_gift:")) { const v = JSON.parse(localStorage.getItem(k)); v.at -= 3 * 3600000 + 1000; localStorage.setItem(k, JSON.stringify(v)); } });
   await page.reload(); await page.waitForFunction(() => window.__t); await sleep(600);
   check("portal: 3 hours later the banner is back", await banner(page).isVisible());
+  await page.evaluate(() => window.__t.allPets());
+  check("every pet collected → no gift banner (dc#183)", await waitFor(async () => !(await banner(page).isVisible())));
   check("no page errors (portal)", errors.length === 0, errors.join("; "));
   await ctx.close();
 
@@ -188,26 +196,36 @@ try {
   check("h5 cancel: the late ad never shows, no stand-in window, game not paused", !(await page.evaluate(() => window.__h5during)) && await page.locator("#ad-modal").isHidden() && await page.locator("#gift-modal").isHidden() && !(await st(page)).ad && await banner(page).isVisible());
   check("no page errors (h5 cancel)", errors.length === 0, errors.join("; "));
   await ctx.close();
-  // dc#119: PC에서 광고 버튼이 멈춤 — 구글 스크립트가 아무 답도 안 하면 6초 뒤 안내 화면으로 대신 (dc#127에서 15초로 늘렸다가 dc#128에서 되돌림)
-  for (const [i, mode] of [[4, "silent"], [5, "noShow"]]) {
-    ({ ctx, page, errors } = await open({ rl_device_id: `gifth5-e2e-000${i}`, ...save() }, { h5: mode }));
+  // dc#119: PC에서 광고 버튼이 멈춤 — 구글 스크립트가 아무 답도 안 하면 6초 뒤 끝냄 (dc#127에서 15초로 늘렸다가 dc#128에서 되돌림)
+  // dc#183 (H5 게임 광고 승인 뒤): 아무 답도 없음(silent · 광고 차단 확장 프로그램)·스크립트를 못 불러옴(blocked)은 광고 차단으로 보고 안내 화면 없이 보상 없음
+  //   보여 달라고 했는데 안 뜸(noShow)은 구글이 답은 한 것이라 지금처럼 안내 화면으로 대신
+  const BLOCK_MSG = "광고를 불러오지 못해서 보상이 없어요. 광고 차단 프로그램을 쓰고 있다면 이 사이트에서는 꺼 주세요.";
+  for (const [i, mode] of [[4, "silent"], [11, "blocked"]]) {
+    ({ ctx, page, errors } = await open({ rl_device_id: `gifth5-e2e-00${String(i).padStart(2, "0")}`, ...save() }, { h5: mode }));
     await waitFor(() => banner(page).isVisible()); const t0 = Date.now(); await banner(page).click();
-    const shown = await waitFor(() => page.locator("#ad-modal").isVisible(), 12000), took = Date.now() - t0;
-    check(`h5 ${mode}: no answer from Google → stand-in window after ~6 s (not stuck)`, shown && took > 4000 && took < 11000, `${shown} ${took}ms`);
-    if (mode === "silent") check("h5 silent (dc#128): reason says 6 seconds", (await page.locator("#ad-why").innerText()).includes("6초 안에 답하지 않았어요"), await page.locator("#ad-why").innerText());
-    check(`h5 ${mode} (dc#122): reason shown (${mode === "silent" ? "timeout" : "noShow"})`, (await page.locator("#ad-why").innerText()).endsWith(mode === "silent" ? "· timeout" : "· noShow"), await page.locator("#ad-why").innerText());
-    await waitFor(() => page.locator("#ad-claim").isEnabled(), 4000); await page.locator("#ad-claim").click();
-    check(`h5 ${mode}: …and the gift still comes`, await waitFor(() => page.locator("#gift-modal").isVisible(), 6000) && (await page.locator(".gift-card").count()) === 3);
+    const said = await waitFor(async () => (await page.locator("#log").innerText()).includes(BLOCK_MSG), 12000), took = Date.now() - t0;
+    const why = mode === "silent" ? "timeout" : "script";
+    check(`h5 ${mode} (dc#183): looks like an ad blocker → message (${why}), not stuck`, said && (await page.locator("#log").innerText()).includes(`${BLOCK_MSG} (${why})`) && (mode === "blocked" || (took > 4000 && took < 11000)), `${said} ${took}ms ${(await page.locator("#log").innerText()).slice(-200)}`);
+    await sleep(1000);
+    check(`h5 ${mode} (dc#183): no stand-in window, no gift, loading window closed, game not paused`, await page.locator("#ad-modal").isHidden() && await page.locator("#gift-modal").isHidden() && await page.locator("#ad-wait").isHidden() && !(await st(page)).ad && await banner(page).isVisible());
     check(`no page errors (h5 ${mode})`, errors.length === 0, errors.join("; "));
     await ctx.close();
   }
-  // dc#127: 기다리다 안내 화면으로 넘어간 뒤 구글 답이 늦게 오면 기록 창에 무엇이 몇 초 뒤에 왔는지
+  ({ ctx, page, errors } = await open({ rl_device_id: "gifth5-e2e-0005", ...save() }, { h5: "noShow" }));
+  await waitFor(() => banner(page).isVisible()); { const t0 = Date.now(); await banner(page).click();
+    const shown = await waitFor(() => page.locator("#ad-modal").isVisible(), 12000), took = Date.now() - t0;
+    check("h5 noShow: Google answered but no ad appeared → stand-in window after ~6 s", shown && took > 4000 && took < 11000, `${shown} ${took}ms`); }
+  check("h5 noShow (dc#122): reason shown (noShow)", (await page.locator("#ad-why").innerText()).endsWith("· noShow"), await page.locator("#ad-why").innerText());
+  await waitFor(() => page.locator("#ad-claim").isEnabled(), 4000); await page.locator("#ad-claim").click();
+  check("h5 noShow: …and the gift still comes", await waitFor(() => page.locator("#gift-modal").isVisible(), 6000) && (await page.locator(".gift-card").count()) === 3);
+  check("no page errors (h5 noShow)", errors.length === 0, errors.join("; "));
+  await ctx.close();
+  // dc#127: 기다리다 끝낸 뒤 구글 답이 늦게 오면 기록 창에 무엇이 몇 초 뒤에 왔는지 (dc#183: 6초 동안 답이 없었으니 광고 차단으로 보고 보상 없음)
   ({ ctx, page, errors } = await open({ rl_device_id: "gifth5-e2e-0010", ...save() }, { h5: "late" }));
   await waitFor(() => banner(page).isVisible()); await banner(page).click();
-  await waitFor(() => page.locator("#ad-modal").isVisible(), 12000);
+  check("h5 late (dc#183): no answer within 6 s → no-reward message, no stand-in", await waitFor(async () => (await page.locator("#log").innerText()).includes(`${BLOCK_MSG} (timeout)`), 12000) && await page.locator("#ad-modal").isHidden());
   check("h5 late (dc#127): a late answer is written to the log with the time", await waitFor(async () => /구글 광고 답이 늦게 왔어요: adBreakDone · notReady \(16\.\d초 뒤\)/.test(await page.locator("#log").innerText()), 14000), (await page.locator("#log").innerText()).slice(-300));
-  await waitFor(() => page.locator("#ad-claim").isEnabled(), 6000); await page.locator("#ad-claim").click();
-  check("h5 late: the stand-in gift still comes once", await waitFor(() => page.locator("#gift-modal").isVisible(), 6000) && (await page.locator(".gift-card").count()) === 3);
+  check("h5 late: still no gift after the late answer", await page.locator("#gift-modal").isHidden() && await page.locator("#ad-modal").isHidden());
   check("no page errors (h5 late)", errors.length === 0, errors.join("; "));
   await ctx.close();
 
