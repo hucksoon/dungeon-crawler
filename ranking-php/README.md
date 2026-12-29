@@ -52,8 +52,8 @@ location ~ ^/ranking/(config\.php|config\.sample\.php|README\.md|data/) { deny a
 | `POST api.php?r=ad_start` `{ kind }` | 광고 보기 전에 티켓 받기 (entry / revive / fee / bonus) |
 | `POST api.php?r=revive_ad` `{ adTicket }` | 광고 보고 부활 |
 | `GET api.php?r=bonus_status` | 무료 선물(dc#105 → dc#183 펫, `bonus.php`): 지금 받을 수 있는지, 다음 시각, 아직 안 고른 선물 |
-| `POST api.php?r=bonus_open` `{ adTicket, have }` | 광고를 보고 아직 없는 펫 3마리 만들기 (3시간마다). 한 칸은 보스·네임드, 두 칸은 보통 몬스터, 등급은 그 몬스터의 펫 등급표. `have`는 게스트가 기기에 가진 펫 (겹치지 않게). 모두 모았으면 409 `pets_complete` |
-| `POST api.php?r=bonus_pick` `{ id, pick }` | 3마리 중 하나 고르기 (한 번만). 로그인 사용자는 계정 펫 목록(`pets`)에 바로 넣고 목록을 돌려줌, 게스트는 펫만 (기기에 두었다가 로그인하면 `pet_claim`). 그사이 던전에서 얻은 펫이면 409 `have`. 로그인 사용자는 10% 확률로 캐시 1~3개가 우편함으로 |
+| `POST api.php?r=bonus_open` `{ adTicket, have }` | 광고를 보고 아직 없는 펫 3마리 만들기 (3시간마다). 한 칸은 보스·네임드, 두 칸은 보통 몬스터, 등급은 그 몬스터의 펫 등급표. `have`는 게스트가 기기에 가진 펫 (겹치지 않게). 서버 펫 목록으로 모두 모은 로그인 사용자는 캐시 카드 하나 `{ cash: 1~3 }` (dc#184), 게스트가 모두 모았으면 409 `pets_complete` |
+| `POST api.php?r=bonus_pick` `{ id, pick }` | 3마리 중 하나 고르기 (한 번만). 로그인 사용자는 계정 펫 목록(`pets`)에 바로 넣고 목록을 돌려줌, 게스트는 펫만 (기기에 두었다가 로그인하면 `pet_claim`). 그사이 던전에서 얻은 펫이면 409 `have`. 로그인 사용자는 10% 확률로 캐시 1~3개가 우편함으로. 캐시 카드를 고르면 그 캐시가 우편함으로 (`pet: null`, 10% 보너스는 없음) |
 | `GET api.php?r=event_status` | 이벤트(dc#130, `event.php`): 지금 이벤트, 오늘 받았는지, 가진 재화·스킨 (게스트는 이벤트 정보만) |
 | `POST api.php?r=event_claim` | 오늘의 무료 이벤트 재화 받기 (dc#131): 상점이 Xsolla 무료 아이템 `event_coin`(1인당 하루 1개, 매일 한국 시간 오전 10시 초기화)을 주문하면, 서버가 사용자 인벤토리에서 꺼내(소모) 재화로 (기념일은 2개). 이벤트 기간에만 (로그인) |
 | `POST api.php?r=event_skin` `{ skin }` | 재화 6개 → 스킨 (계정에 영구, 한 번만). 이벤트 끝나고 7일까지 (로그인) |

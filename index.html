@@ -720,6 +720,8 @@
   .gift-card { display: flex; flex-direction: column; align-items: stretch; gap: 4px; text-align: left; padding: 10px; border-width: 2px; border-radius: 8px; font-size: 12px; line-height: 1.45; white-space: normal; }
   .gift-card b { font-size: 13.5px; }
   .gift-card .head { display: flex; align-items: center; gap: 6px; }
+  .gift-card.cash { border-color: #67e8f9; justify-self: center; width: min(100%, 320px); }
+  .gift-card.cash b { color: #67e8f9; }
   .gift-card .meta { opacity: 0.8; }
   .gift-card .lines { opacity: 0.95; }
   .gift-card .pick { margin-top: auto; padding-top: 6px; text-align: center; font-weight: bold; color: var(--accent); }
@@ -11229,6 +11231,8 @@
     }
     const haveKeys = () => Object.keys(Inv.pets().have);
     const allPets = () => !RLMonsters.giftPets(haveKeys()).length;
+    // 펫을 모두 모아도 로그인 계정은 캐시 선물을 받음 (dc#184, 서버가 정함). 게스트·포털은 받을 것이 없음
+    const noGift = () => allPets() && !st?.cash?.done;
     const hex16 = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, "0")).join("");
 
     async function refresh() {
@@ -11239,9 +11243,9 @@
       return st;
     }
     function render() {
-      const show = !!st && (!!st.pending || (st.ready && !allPets())) && scene !== "jump";
+      const show = !!st && (!!st.pending || (st.ready && !noGift())) && scene !== "jump";
       banner.hidden = !show;
-      if (show) banner.textContent = st.pending ? T("🎁 펫 고르기") : T("🎁 무료 선물 (광고)");
+      if (show) banner.textContent = st.pending ? (isCash(st.pending) ? T("🎁 캐시 받기") : T("🎁 펫 고르기")) : T("🎁 무료 선물 (광고)");
       banner.disabled = busy;
     }
     // 배너 누르기: 고르지 않은 선물이 있으면 바로 창, 아니면 광고를 보고 펫 3마리
@@ -11250,7 +11254,7 @@
       busy = true; render();
       try {
         if (!st.pending) {
-          if (allPets()) throw new Error(T("펫을 모두 모아서 더 받을 펫이 없어요."));
+          if (noGift()) throw new Error(T("펫을 모두 모아서 더 받을 펫이 없어요."));
           if (PORTAL) {
             if (!(await portalAdBreak(true))) throw new Error(T("광고를 끝까지 보지 않아서 선물이 없어요."));
             const L = readLocal();
@@ -11270,7 +11274,15 @@
       busy = false; render();
     }
     const SRC = { elite: "정예", boss: "보스", named: "네임드" };
+    const isCash = (p) => !!p?.offers?.[0]?.cash;
+    // 펫을 모두 모은 뒤의 캐시 카드 (dc#184)
+    const cashCard = (o, i) => el("button", { type: "button", className: "gift-card cash", onclick: () => pick(i, o) },
+      el("div", { className: "head" }, el("b", {}, T("캐시 ◆{0}", o.cash))),
+      el("div", { className: "meta" }, T("🐾 펫을 모두 모은 보상")),
+      el("div", { className: "lines" }, T("우편함으로 와요")),
+      el("div", { className: "pick" }, T("받기")));
     function card(pet, i) {
+      if (pet.cash) return cashCard(pet, i);
       const M = RLMonsters, G = M.petGrade(pet.g), owned = Inv.hasPet(pet.key);
       return el("button", { type: "button", className: "gift-card", style: { borderColor: G.color }, disabled: owned, onclick: () => pick(i, pet) },
         el("div", { className: "head" }, Sprites.icon(M.petSprite(pet.key)), el("b", { style: { color: G.color } }, M.petName(pet.key))),
@@ -11280,8 +11292,8 @@
     }
     function open() {
       if (!st?.pending) return;
-      document.getElementById("gift-sub").textContent = T("아직 없는 펫 중 하나를 골라요 (나머지는 사라져요). 펫은 판이 끝나도 계속 남고, 데리고 다니면 지도에 남은 아이템을 대신 주워 와요. 다음 선물은 광고를 본 때부터 {0}시간 뒤예요.", HOURS)
-        + (st.cash ? " " + T("로그인 계정은 {0}% 확률로 캐시 {1}~{2}개도 우편함으로 와요.", Math.round(st.cash.chance * 100), st.cash.min, st.cash.max) : "");
+      document.getElementById("gift-sub").textContent = isCash(st.pending) ? T("펫을 모두 모았어요! 이제 무료 선물은 캐시로 드려요. 다음 선물은 광고를 본 때부터 {0}시간 뒤예요.", HOURS) : T("아직 없는 펫 중 하나를 골라요 (나머지는 사라져요). 펫은 판이 끝나도 계속 남고, 데리고 다니면 지도에 남은 아이템을 대신 주워 와요. 다음 선물은 광고를 본 때부터 {0}시간 뒤예요.", HOURS)
+        + (st.cash && !isCash(st.pending) ? " " + T("로그인 계정은 {0}% 확률로 캐시 {1}~{2}개도 우편함으로 와요.", Math.round(st.cash.chance * 100), st.cash.min, st.cash.max) : "");
       const offers = st.pending.offers || [];
       cards.replaceChildren(...offers.map(card));
       msg.textContent = ""; msg.className = "";
@@ -11293,6 +11305,7 @@
     const say = (text, cls) => { msg.textContent = text; msg.className = cls ? `msg-${cls}` : ""; };
     async function pick(i, pet) {
       if (picking || !st?.pending) return;
+      if (pet.cash) return pickCash(i);
       const M = RLMonsters, G = M.petGrade(pet.g), name = M.petName(pet.key);
       if (!(await ask(T("펫 {0}을(를) 고를까요? 고른 뒤에는 바꿀 수 없어요.", name)))) return;
       picking = true;
@@ -11323,6 +11336,19 @@
       picking = false;
       await refresh();
       if (!modalEl.hidden && st?.pending) cards.replaceChildren(...(st.pending.offers || []).map(card));
+    }
+    // 캐시 카드 받기 (로그인 계정만, 서버가 우편함으로)
+    async function pickCash(i) {
+      picking = true;
+      try {
+        const r = await marketCall("bonus_pick", { body: { id: st.pending.id, pick: i } });
+        Sfx("levelup");
+        log(T("🎁 무료 선물로 캐시 ◆{0}이(가) 우편함에 왔다.", r.cash), "rainbow");
+        if (r.mail != null) setMailCount(r.mail);
+        close();
+      } catch (e) { say(e.message, "bad"); }
+      picking = false;
+      await refresh();
     }
     banner.addEventListener("click", (e) => { e.currentTarget.blur(); claim(); });
     document.getElementById("gift-close").addEventListener("click", close);

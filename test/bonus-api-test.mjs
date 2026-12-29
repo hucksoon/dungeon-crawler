@@ -111,6 +111,27 @@ try {
     }
   }
   check(`cash bonus happens sometimes (got ◆${cashSeen} after ${tries} gifts), 1~3, sent to the mailbox`, cashSeen > 0 && cashOk && mailOk);
+  // ---- 펫을 모두 모은 로그인 사용자: 캐시 1~3개 카드 (dc#184) ----
+  const UA = { token: jwt("bonus-all-pets", "ap@example.com") };
+  await call("pet_claim", UA, { key: "rat", g: "common", src: "elite" });
+  const UAkey = db().prepare("SELECT pkey FROM pets WHERE pet_key = 'rat' ORDER BY got_at DESC LIMIT 1").get().pkey;
+  // 서버 목록에 아직 없는 펫이 있으면 게임이 "다 있어요"라고 보내도 펫을 줌 (캐시를 have로 받을 수 없게)
+  const tf = (await call("ad_start", UA, { kind: "bonus" })).body?.ticket; await sleep(1100);
+  const fake = await call("bonus_open", UA, { adTicket: tf, have: all });
+  check("user who only claims to have every pet still gets pets, not cash", fake.body?.pending?.offers?.length === 3 && fake.body.pending.offers.every(okPet), fake.text.slice(0, 300));
+  // 고르기 전에 던전에서 펫을 모두 모음 → 그 선물이 캐시 카드로 바뀜
+  const insPet = db().prepare("INSERT OR IGNORE INTO pets (pkey, pet_key, grade, src, day, got_at) VALUES (?, ?, ?, ?, ?, ?)");
+  for (const id of all) insPet.run(UAkey, id, M.petGradesFor(M.petSrcOf(id))[0], M.petSrcOf(id), "2026-12-29", Date.now());
+  const sa = await call("bonus_status", UA), ca = sa.body?.pending?.offers || [];
+  check("pending pet gift turns into one cash card (1~3) once every pet is on the account", sa.body.pending?.id === fake.body.pending.id && ca.length === 1 && ca[0].cash >= 1 && ca[0].cash <= 3 && sa.body.cash?.done?.join() === "1,3", sa.text.slice(0, 300));
+  const mailBefore = db().prepare("SELECT COUNT(*) n FROM mail WHERE owner_key = ?").get(UAkey).n;
+  const kc = await call("bonus_pick", UA, { id: sa.body.pending.id, pick: 0 });
+  const cm = db().prepare("SELECT * FROM mail WHERE owner_key = ? ORDER BY rowid DESC LIMIT 1").get(UAkey);
+  check("picking the cash card sends that cash to the mailbox, no pet added", kc.status === 200 && kc.body.cash === ca[0].cash && kc.body.pet === null && cm?.cash === ca[0].cash && db().prepare("SELECT COUNT(*) n FROM mail WHERE owner_key = ?").get(UAkey).n === mailBefore + 1 && Object.keys(kc.body.pets?.have || {}).length === all.length, kc.text.slice(0, 300));
+  check("cash card can't be picked twice → 404", (await call("bonus_pick", UA, { id: sa.body.pending.id, pick: 0 })).status === 404);
+  db().prepare("UPDATE bonus_offers SET created_at = created_at - ? WHERE pkey = ?").run(3 * 3600000 + 1000, UAkey);
+  const oa = await openGift(UA), oc = oa.body?.pending?.offers || [];
+  check("next gift after collecting every pet: one cash card again (ad watched)", oa.status === 200 && oc.length === 1 && oc[0].cash >= 1 && oc[0].cash <= 3, oa.text.slice(0, 300));
   check("no raw guest ids stored", !JSON.stringify(db().prepare("SELECT * FROM bonus_offers").all()).includes("bonusguest"));
   check("no PHP errors", !/Fatal|Warning|Parse error/.test(phpErr), phpErr.slice(0, 300));
 } finally { php.kill(); mock.close(); }

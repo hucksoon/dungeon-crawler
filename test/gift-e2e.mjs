@@ -3,7 +3,8 @@
 //   진짜 구글 보상형 광고 (dc#118): 구글 광고 스크립트 대신 가짜 스크립트(H5_STUB)로 끝까지 봄·중간에 닫음·광고 없음(안내 화면으로 대신)
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
-import http from "node:http"; import fs from "node:fs"; import path from "node:path";
+import http from "node:http"; import fs from "node:fs"; import path from "node:path"; import crypto from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
 const require = createRequire(process.env.NODE_PATH + "/");
 const { chromium } = require("playwright");
 const REPO = process.argv[2], SHOTS = process.argv[3];
@@ -77,6 +78,8 @@ async function open(storage, { portal = null, scene = "lobby", lang = "", h5 = n
   return { ctx, page, errors, dialogs };
 }
 const st = (page) => page.evaluate(() => window.__t.s());
+const b64u = (x) => Buffer.from(x).toString("base64url");
+const jwt = (sub, email) => { const h = b64u(JSON.stringify({ alg: "HS256", typ: "JWT" })), p = b64u(JSON.stringify({ sub, email, exp: Math.floor(Date.now() / 1000) + 7200, xsolla_login_project_id: "30375188-893b-4b1a-ba1b-c8ba692fa5e3" })); return `${h}.${p}.${crypto.createHmac("sha256", "gift-e2e").update(`${h}.${p}`).digest("base64url")}`; };
 const banner = (page) => page.locator("#gift-banner");
 const save = (best = 4) => ({ rl_save: JSON.stringify({ v: 1, f50: 1, season: 4, best, run: { d: best, hp: 300, mh: 300, a: 50, g: 100, p: 2, l: 5, x: 0, xn: 1e9, rid: "gift-run", k: 0, pp: 0 } }),
   rl_tips: JSON.stringify(["intro", "dungeon", "gear", "lowhp"]) });
@@ -120,6 +123,31 @@ try {
   ({ ctx, page, errors } = await open({ rl_device_id: "giftguest-e2e-0002", ...save(6) }, { scene: "dungeon" }));
   check("dungeon: banner shows too", await waitFor(() => banner(page).isVisible()) && (await st(page)).scene === "dungeon");
   await ctx.close();
+
+  // ---- 펫을 모두 모은 로그인 계정: 광고 → 캐시 카드 하나 → 우편함 (dc#184) ----
+  {
+    const SUB = "gift-allpets-user", token = jwt(SUB, "ga@example.com");
+    const claim = await fetch(API + "?r=pet_claim", { method: "POST", headers: { "Content-Type": "application/json", Origin: "https://hucksoon.github.io", Authorization: `Bearer ${token}` }, body: JSON.stringify({ key: "rat", g: "common", src: "elite" }) });
+    const sdb = new DatabaseSync(DB), M = createRequire(import.meta.url)(path.join(REPO, "monsters.js"));
+    const ukey = sdb.prepare("SELECT pkey FROM pets WHERE pet_key = 'rat' ORDER BY got_at DESC LIMIT 1").get()?.pkey;
+    const ins = sdb.prepare("INSERT OR IGNORE INTO pets (pkey, pet_key, grade, src, day, got_at) VALUES (?, ?, ?, ?, ?, ?)");
+    for (const id of M.petMonsters()) ins.run(ukey, id, M.petGradesFor(M.petSrcOf(id))[0], M.petSrcOf(id), "2026-12-29", Date.now());
+    ({ ctx, page, errors } = await open({ rl_device_id: "giftallpets-dev", rl_auth: JSON.stringify({ access: token, refresh: "r", exp: Date.now() + 7200_000 }), ...save() }));
+    check("signed in with every pet: the gift banner still shows (cash instead)", claim.ok && await waitFor(() => banner(page).isVisible()) && await waitFor(async () => Object.keys((await st(page)).pets).length === M.petMonsters().length), await claim.text());
+    await banner(page).click();
+    await waitFor(() => page.locator("#ad-claim").isEnabled(), 6000); await page.locator("#ad-claim").click();
+    const cashOk = await waitFor(() => page.locator("#gift-modal").isVisible(), 6000) && (await page.locator(".gift-card").count()) === 1 && (await page.locator(".gift-card.cash").count()) === 1;
+    const ct = cashOk ? await page.locator(".gift-card.cash").innerText() : "";
+    const n = +(ct.match(/◆(\d)/)?.[1] || 0);
+    check("after the ad: one cash card (◆1~3, 'reward for collecting every pet')", cashOk && n >= 1 && n <= 3 && ct.includes("펫을 모두 모은 보상") && (await page.locator("#gift-sub").innerText()).includes("펫을 모두 모았어요"), ct);
+    await page.screenshot({ path: path.join(SHOTS, "gift-cash.png") });
+    await page.locator(".gift-card.cash").click();
+    check("taking it: cash goes to the mailbox, window closes, log says so", await waitFor(async () => (await page.locator("#log").innerText()).includes(`캐시 ◆${n}이(가) 우편함에 왔다`)) && await page.locator("#gift-modal").isHidden()
+      && sdb.prepare("SELECT cash FROM mail WHERE owner_key = ? AND kind = 'gift'").all(ukey).map(r => r.cash).join() === String(n), await page.locator("#log").innerText());
+    check("then no banner for 3 hours", await waitFor(async () => !(await banner(page).isVisible())));
+    check("no page errors (all pets, signed in)", errors.length === 0, errors.join("; "));
+    sdb.close(); await ctx.close();
+  }
 
   // ---- 포털 빌드: 서버 없이, 포털 보상 광고, 이 기기에 3시간 ----
   ({ ctx, page, errors } = await open({ rl_device_id: "giftportal-0001", ...save(8) }, { portal: { reward: false } }));
